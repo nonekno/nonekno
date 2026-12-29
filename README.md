@@ -1,0 +1,79 @@
+# nonekno
+
+Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (tekst, obrazy, audio, wideo) w zwykłym magazynie: na dysku lokalnym lub udziale NAS, a docelowo także w S3, Dropboxie i Google Drive.
+
+- Pliki są szyfrowane **w przeglądarce**, w locie i porcjami. Niezaszyfrowana treść nigdy nie opuszcza komputera.
+- W magazynie nie widać nazw plików ani struktury folderów, tylko losowe identyfikatory.
+- Otwarte pliki są deszyfrowane strumieniowo przez Service Worker: wideo i audio można przewijać, a plik wielogigabajtowy nie trafia w całości do pamięci.
+- Profil (konto) ma hasło i dokładnie jeden sejf. Wszystkie klucze są tylko w pamięci, więc zamknięcie okna oznacza wylogowanie.
+
+## Uruchomienie
+
+### Desktop (Windows/macOS/Linux, Electron)
+
+```sh
+npm install
+npm run desktop
+```
+
+Okno korzysta z sesji przeglądarki trzymanej tylko w pamięci: niczego nie zapisuje na dysk i znika razem z oknem. Profile są zapisywane w katalogu danych aplikacji (`%APPDATA%\nonekno\data`).
+Jako folder sejfu można wskazać dowolny folder lokalny albo zamontowany udział NAS (np. `\\nas\share\sejf` lub `Z:\sejf`).
+
+### Kontener (chmura, NAS)
+
+```sh
+docker compose up -d --build
+# → http://localhost:8787
+```
+
+- `/data` przechowuje profile (ich konfiguracja jest zaszyfrowana), a `/vaults` jest miejscem na sejfy. W kontenerze ścieżką sejfu jest np. `/vaults/moj-sejf`.
+- Przeglądarka udostępnia WebCrypto i Service Workery tylko na **HTTPS** albo na `localhost`. Przy dostępie z sieci trzeba więc postawić przed kontenerem reverse proxy z TLS, np. Caddy: `caddy reverse-proxy --from sejf.example.com --to localhost:8787`.
+- Przy wystawieniu do internetu warto ustawić `NONEKNO_BASIC_AUTH=user:długie-hasło`. Taka dodatkowa bramka chroni listę profili przed atakiem słownikowym offline na zaszyfrowane konfiguracje.
+
+### Tryb deweloperski
+
+```sh
+npm run dev          # serwer :8787 + Vite :5173 (otwórz http://localhost:5173)
+npm test             # testy kryptografii i serwera
+npm run test:e2e     # pełny test UI w Chromium (Electron); LARGE_MB=1024 dokłada test pliku 1 GB
+```
+
+## Zmienne środowiskowe serwera
+
+| zmienna | domyślnie | znaczenie |
+|---|---|---|
+| `HOST` / `PORT` | `127.0.0.1` / `8787` | adres nasłuchu |
+| `NONEKNO_DATA_DIR` | `./data` | katalog profili |
+| `NONEKNO_LOCAL_ROOTS` | brak (bez ograniczeń) | dozwolone katalogi sejfów, rozdzielone `;` (Windows) lub `:` (inne systemy) |
+| `NONEKNO_BASIC_AUTH` | brak | `user:hasło`: HTTP Basic przed całą aplikacją |
+| `NONEKNO_ALLOWED_HOSTS` | loopback przy `HOST` = loopback | dozwolone nagłówki `Host` (ochrona przed DNS rebinding) |
+
+## Architektura
+
+```
+przeglądarka / okno Electrona
+  React UI ─ crypto.ts (AES-256-GCM, Argon2id, HKDF) ─ vault.ts (indeks, wgrywanie porcjami)
+  sw.js: deszyfrowanie strumieniowe z obsługą HTTP Range (/__nk/stream/…)
+        │ tylko szyfrogram + zaszyfrowane profile
+serwer Node (Express)
+  /api/profiles   zaszyfrowane profile; zmiany wymagają tokenu wyprowadzonego z hasła
+  /api/mounts     sesje backendu w pamięci, wygasają bez heartbeatu
+  /api/m/:mount   obiekty (GET z Range, PUT, DELETE) i wgrywanie w częściach z wznowieniem
+  backends/       interfejs Backend; na razie `local` (folder/NAS); S3, WebDAV, Dropbox i GDrive dojdą jako kolejne adaptery
+```
+
+Szczegóły formatu i kluczy opisuje [docs/FORMAT.md](docs/FORMAT.md).
+
+## Model bezpieczeństwa: co chroni, a co nie
+
+- Magazyn i serwer znają tylko szyfrogram, liczbę obiektów i ich przybliżone rozmiary. Nie znają nazw, struktury folderów, typów plików ani treści.
+- Serwer zna konfigurację backendu (ścieżkę, a w przyszłości dane logowania do S3 itp.), ale tylko w pamięci i tylko w trakcie sesji. Klucza sejfu nie zna nigdy.
+- Siła ochrony zależy od hasła. Argon2id (64 MB) spowalnia zgadywanie, ale nie zastąpi dobrego hasła. **Hasła nie da się odzyskać.**
+- Aplikacja zakłada jednego piszącego naraz. Dwa okna zmieniające ten sam sejf jednocześnie mogą nadpisać sobie indeks, choć poprzednia wersja zostaje w `index.bak.nkv`.
+
+## Plan
+
+- [ ] szyfrowane miniatury (obrazy i wideo)
+- [ ] backendy: S3 i zgodne, WebDAV, Dropbox, Google Drive
+- [ ] instalator desktopowy (electron-builder)
+- [ ] scalanie równoległych zmian indeksu

@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Vault } from '../lib/vault';
+import { formatBytes } from '../lib/format';
+import { Icon } from './icons';
+
+export interface PendingFile {
+  file: File;
+  /** Folder path relative to the target folder (for folder uploads). */
+  dirs: string[];
+}
+
+interface Job {
+  id: number;
+  file: File;
+  dirs: string[];
+  parent: string | null;
+  done: number;
+  status: 'queued' | 'uploading' | 'done' | 'error' | 'cancelled';
+  error?: string;
+  abort?: AbortController;
+}
+
+let seq = 0;
+
+export function useUploads(vault: Vault) {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const running = useRef(false);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
+
+  const patch = (id: number, p: Partial<Job>) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j)));
+
+  function enqueue(files: PendingFile[], parent: string | null) {
+    setJobs((js) => [
+      ...js,
+      ...files.map((f) => ({ id: ++seq, file: f.file, dirs: f.dirs, parent, done: 0, status: 'queued' as const })),
+    ]);
+  }
+
+  useEffect(() => {
+    if (running.current) return;
+    const next = jobs.find((j) => j.status === 'queued');
+    if (!next) return;
+    running.current = true;
+    const abort = new AbortController();
+    patch(next.id, { status: 'uploading', abort });
+    (async () => {
+      try {
+        const parent = next.dirs.length ? await vault.ensurePath(next.parent, next.dirs) : next.parent;
+        await vault.upload(next.file, next.file.name, parent, (p) => patch(next.id, { done: p.done }), abort.signal);
+        patch(next.id, { status: 'done', done: next.file.size, abort: undefined });
+      } catch (e: any) {
+        patch(next.id, abort.signal.aborted ? { status: 'cancelled', abort: undefined } : { status: 'error', error: String(e?.message ?? e), abort: undefined });
+      } finally {
+        running.current = false;
+        setJobs((js) => [...js]); // kick the effect for the next job
+      }
+    })();
+  }, [jobs, vault]);
+
+  const active = jobs.some((j) => j.status === 'queued' || j.status === 'uploading');
+  useEffect(() => {
+    if (!active) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [active]);
+
+  return {
+    jobs,
+    active,
+    enqueue,
+    cancel(id: number) {
+      const j = jobsRef.current.find((x) => x.id === id);
+      if (j?.status === 'uploading') j.abort?.abort();
+      else if (j?.status === 'queued') patch(id, { status: 'cancelled' });
+    },
+    retry(id: number) {
+      patch(id, { status: 'queued', done: 0, error: undefined });
+    },
+    clearFinished() {
+      setJobs((js) => js.filter((j) => j.status === 'queued' || j.status === 'uploading'));
+    },
+  };
+}
+
+export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads> }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const { jobs } = uploads;
+  if (!jobs.length) return null;
+  const totalBytes = jobs.reduce((n, j) => n + j.file.size, 0);
+  const doneBytes = jobs.reduce((n, j) => n + (j.status === 'done' ? j.file.size : j.done), 0);
+  const remaining = jobs.filter((j) => j.status === 'queued' || j.status === 'uploading').length;
+  const failed = jobs.filter((j) => j.status === 'error').length;
+
+  return (
+    <div className="uploads">
+      <div className="uploads-head" onClick={() => setCollapsed(!collapsed)}>
+        <Icon name="upload" size={16} />
+        <strong>{remaining ? `Szyfrowanie i wysyłanie: ${remaining}` : failed ? `Błędy: ${failed}` : 'Wysłano wszystko'}</strong>
+        <span className="muted">
+          {formatBytes(doneBytes)} / {formatBytes(totalBytes)}
+        </span>
+        <div className="spacer" />
+        {!uploads.active && (
+          <button
+            className="link"
+            onClick={(e) => {
+              e.stopPropagation();
+              uploads.clearFinished();
+            }}
+          >
+            Wyczyść
+          </button>
+        )}
+      </div>
+      <div className="bar">
+        <div style={{ width: `${totalBytes ? (100 * doneBytes) / totalBytes : 100}%` }} />
+      </div>
+      {!collapsed && (
+        <ul>
+          {jobs.map((j) => (
+            <li key={j.id} className={'job ' + j.status}>
+              <div className="job-name" title={[...j.dirs, j.file.name].join('/')}>
+                {[...j.dirs, j.file.name].join('/')}
+              </div>
+              <div className="job-meta">
+                {j.status === 'uploading' && `${Math.floor((100 * j.done) / Math.max(1, j.file.size))}% z ${formatBytes(j.file.size)}`}
+                {j.status === 'queued' && `w kolejce · ${formatBytes(j.file.size)}`}
+                {j.status === 'done' && '✓'}
+                {j.status === 'cancelled' && 'anulowano'}
+                {j.status === 'error' && <span className="error" title={j.error}>błąd: {j.error}</span>}
+              </div>
+              {(j.status === 'uploading' || j.status === 'queued') && (
+                <button className="icon-btn" title="Anuluj" onClick={() => uploads.cancel(j.id)}>
+                  <Icon name="close" size={14} />
+                </button>
+              )}
+              {(j.status === 'error' || j.status === 'cancelled') && (
+                <button className="icon-btn" title="Ponów" onClick={() => uploads.retry(j.id)}>
+                  <Icon name="refresh" size={14} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,20 @@
+# Browsers expose WebCrypto and Service Workers only on secure origins:
+# open the app via http://localhost:8787, or put HTTPS in front of it (see README).
+services:
+  nonekno:
+    build: .
+    image: nonekno:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      # Optional extra gate in front of everything (recommended when exposed):
+      # NONEKNO_BASIC_AUTH: "user:long-random-password"
+      NONEKNO_LOCAL_ROOTS: /vaults
+    volumes:
+      - nonekno-data:/data           # profiles (encrypted configs)
+      # vault storage: a host folder or mounted NAS share, visible inside as /vaults
+      # e.g. NONEKNO_VAULTS=E:/vault  ->  in the app use the path /vaults/<name>
+      - ${NONEKNO_VAULTS:-./vaults}:/vaults
+volumes:
+  nonekno-data:

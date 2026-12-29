@@ -1,0 +1,248 @@
+// End-to-end test in a real Chromium (Electron), driving the built UI.
+// Run: npm run build && npx electron test/e2e.cjs
+const { app, BrowserWindow, session } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nonekno-e2e-'));
+const vaultDir = path.join(tmp, 'vault');
+process.env.NONEKNO_DATA_DIR = path.join(tmp, 'data');
+process.env.NONEKNO_WEB_DIR = path.join(__dirname, '..', 'dist', 'web');
+
+const SECRET_TEXT = 'Ściśle tajne: zażółć gęślą jaźń 42';
+const PASSWORD = 'correct horse battery';
+
+function log(...a) {
+  console.log('[e2e]', ...a);
+}
+
+async function main() {
+  const { startServer } = await import(pathToFileURL(path.join(__dirname, '..', 'dist', 'server', 'main.js')).href);
+  const { port } = await startServer({ host: '127.0.0.1', port: 0 });
+  const win = new BrowserWindow({
+    show: false,
+    width: 1200,
+    height: 800,
+    webPreferences: { partition: 'e2e-mem', backgroundThrottling: false, contextIsolation: true, sandbox: true },
+  });
+  win.webContents.on('console-message', (e) => {
+    const { level, message } = e;
+    if (level === 'error' || level === 'warning') console.log('[page]', message);
+  });
+  await win.loadURL(`http://127.0.0.1:${port}`);
+  const js = (code) => win.webContents.executeJavaScript(`(async () => { ${code} })()`);
+
+  // helpers injected into the page
+  const helpers = `
+    window.$q = (s) => document.querySelector(s);
+    window.$click = async (text) => (await $wait(() => { const b = $btn(text); return b && !b.disabled && b; })).click();
+    window.$btn = (text) => [...document.querySelectorAll('button')].find(b => b.textContent.trim().includes(text));
+    window.$wait = async (fn, ms = 30000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error('timeout waiting: ' + fn); await new Promise(r => setTimeout(r, 100)); } };
+    window.$set = (el, v) => { const p = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(p, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+    window.$labelInput = (text) => [...document.querySelectorAll('label')].find(l => l.textContent.includes(text))?.querySelector('input');
+    window.$sha = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2,'0')).join('');
+  `;
+  await js(helpers);
+
+  log('create profile');
+  await js(`
+    await $wait(() => $btn('Utwórz profil'));
+    $set($labelInput('Nazwa profilu'), 'Testowy');
+    $set($labelInput('Hasło'), ${JSON.stringify(PASSWORD)});
+    $set($labelInput('Powtórz hasło'), ${JSON.stringify(PASSWORD)});
+    $set($labelInput('Folder sejfu'), ${JSON.stringify(vaultDir)});
+    await $click('Utwórz profil');
+    await $wait(() => $btn('Wgraj pliki') || document.querySelector('.error')?.textContent);
+    if (!$btn('Wgraj pliki')) throw new Error(document.querySelector('.error').textContent);
+  `);
+
+  log('upload image (multi-chunk) + text');
+  const info = await js(`
+    const c = document.createElement('canvas'); c.width = 900; c.height = 900;
+    const ctx = c.getContext('2d'); const img = ctx.createImageData(900, 900);
+    for (let i = 0; i < img.data.length; i += 65536) crypto.getRandomValues(img.data.subarray(i, i + 65536));
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+    ctx.putImageData(img, 0, 0);
+    const png = await new Promise(r => c.toBlob(r, 'image/png'));
+    window.__png = png;
+    const files = [new File([png], 'zdjęcie tajne.png', { type: 'image/png' }), new File([${JSON.stringify(SECRET_TEXT)}], 'notatka.txt', { type: 'text/plain' })];
+    const dt = new DataTransfer(); files.forEach(f => dt.items.add(f));
+    const input = document.querySelector('input[type=file][multiple]');
+    input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => document.querySelector('.uploads')?.textContent.includes('Wysłano wszystko'), 60000);
+    return { size: png.size, sha: await $sha(await png.arrayBuffer()) };
+  `);
+  log('png size', info.size);
+
+  log('check storage holds no plaintext');
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+  const stored = walk(vaultDir);
+  for (const f of stored) {
+    const rel = path.relative(vaultDir, f);
+    if (/zdj|notatka|png|txt/i.test(rel)) throw new Error('plaintext name in storage: ' + rel);
+    const buf = fs.readFileSync(f);
+    if (buf.includes(Buffer.from('zażółć')) || buf.includes(Buffer.from('notatka'))) throw new Error('plaintext content in ' + rel);
+  }
+  log('stored objects:', stored.map((f) => path.relative(vaultDir, f)).join(', '));
+  if (fs.existsSync(path.join(vaultDir, '.nk-tmp')) && fs.readdirSync(path.join(vaultDir, '.nk-tmp')).length) throw new Error('staging leftovers');
+
+  log('select -> sidebar with actions, toolbar stays; click again -> deselect');
+  await js(`
+    const tile = () => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));
+    tile().click();
+    const side = await $wait(() => document.querySelector('.sidebar'));
+    for (const a of ['Otwórz', 'Pobierz', 'Zmień nazwę', 'Przenieś', 'Usuń']) {
+      if (![...side.querySelectorAll('button')].some(b => b.textContent.includes(a))) throw new Error('sidebar missing ' + a);
+    }
+    if (!side.textContent.includes('notatka.txt') || !side.textContent.includes('Sejf')) throw new Error('sidebar details');
+    for (const a of ['Nowy folder', 'Wgraj folder', 'Wgraj pliki']) if (!$btn(a)) throw new Error('toolbar missing ' + a + ' while selected');
+    tile().click();
+    await $wait(() => !document.querySelector('.sidebar') && !document.querySelector('.tile.sel'));
+  `);
+
+  log('open text in viewer');
+  await js(`
+    const tile = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));
+    tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const pre = await $wait(() => document.querySelector('.text-view pre'));
+    if (pre.textContent !== ${JSON.stringify(SECRET_TEXT)}) throw new Error('text mismatch: ' + pre.textContent);
+    $q('.viewer-bar .icon-btn').click();
+  `);
+
+  log('open image, verify decode and byte-exact ranges through the service worker');
+  await js(`
+    const tile = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('zdjęcie'));
+    tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const img = await $wait(() => document.querySelector('.viewer img'));
+    await $wait(() => img.complete && img.naturalWidth);
+    if (img.naturalWidth !== 900) throw new Error('bad image width ' + img.naturalWidth);
+    const orig = new Uint8Array(await window.__png.arrayBuffer());
+    const full = new Uint8Array(await (await fetch(img.src)).arrayBuffer());
+    if (await $sha(full) !== ${JSON.stringify(info.sha)}) throw new Error('full content mismatch');
+    const ranges = [[0, 0], [0, 65535], [65530, 65545], [100000, 400000], [orig.length - 10, orig.length - 1], [123456, null]];
+    for (const [a, b] of ranges) {
+      const r = await fetch(img.src, { headers: { Range: 'bytes=' + a + '-' + (b ?? '') } });
+      if (r.status !== 206) throw new Error('status ' + r.status);
+      const got = new Uint8Array(await r.arrayBuffer());
+      const exp = orig.subarray(a, (b ?? orig.length - 1) + 1);
+      if (got.length !== exp.length || got.some((v, i) => v !== exp[i])) throw new Error('range mismatch ' + a + '-' + b);
+      if (r.headers.get('content-range') !== 'bytes ' + a + '-' + (b ?? orig.length - 1) + '/' + orig.length) throw new Error('bad content-range');
+    }
+    $q('.viewer-bar .icon-btn').click();
+  `);
+
+  log('folders: create, move into, rename, delete');
+  await js(`
+    await $click('Nowy folder');
+    await $wait(() => $labelInput('Nazwa folderu'));
+    $set($labelInput('Nazwa folderu'), 'Dokumenty');
+    await $click('Utwórz');
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    const note = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));
+    note.click();
+    await $wait(() => $btn('Przenieś'));
+    await $click('Przenieś');
+    await $wait(() => [...document.querySelectorAll('.tree-item')].find(b => b.textContent.includes('Dokumenty'))).then(b => b.click());
+    await $click('Przenieś tutaj');
+    await $wait(() => !document.querySelector('.modal') && ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
+    const folder = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
+    folder.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
+    [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt')).click();
+    await $click('Zmień nazwę');
+    await $wait(() => $labelInput('Nowa nazwa'));
+    $set($labelInput('Nowa nazwa'), 'plan.txt');
+    await $click('Zapisz');
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));
+    [...document.querySelectorAll('.crumb')][0].click();
+  `);
+
+  log('logout, wrong password, then unlock');
+  await js(`document.querySelector('button[title="Wyloguj"]').click();`);
+  await new Promise((r) => win.webContents.once('did-finish-load', r));
+  await js(helpers);
+  await js(`
+    await $wait(() => document.querySelector('input[type=password]'));
+    $set(document.querySelector('input[type=password]'), 'zle-haslo');
+    await $click('Odblokuj');
+    await $wait(() => document.querySelector('.error')?.textContent.includes('Nieprawidłowe hasło'));
+    $set(document.querySelector('input[type=password]'), ${JSON.stringify(PASSWORD)});
+    await $click('Odblokuj');
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    const f = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
+    f.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));
+  `);
+
+  log('delete folder with contents');
+  const before = walk(vaultDir).filter((f) => f.includes(`${path.sep}d${path.sep}`)).length;
+  await js(`
+    [...document.querySelectorAll('.crumb')][0].click();
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty')).click();
+    await $click('Usuń');
+    await $wait(() => document.querySelector('.modal button.danger.solid')).then(b => b.click());
+    await $wait(() => ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+  `);
+  await new Promise((r) => setTimeout(r, 500));
+  const after = walk(vaultDir).filter((f) => f.includes(`${path.sep}d${path.sep}`)).length;
+  if (after !== before - 1) throw new Error(`expected one data object removed: ${before} -> ${after}`);
+
+  const largeMb = Number(process.env.LARGE_MB || 0);
+  if (largeMb) {
+    log(`large file: ${largeMb} MB`);
+    win.webContents.session.on('will-download', (_e, item) => item.cancel());
+    const t0 = Date.now();
+    const res = await js(`
+      const block = new Uint8Array(1024 * 1024);
+      for (let i = 0; i < block.length; i += 65536) crypto.getRandomValues(block.subarray(i, i + 65536));
+      const tail = new Uint8Array(12345); crypto.getRandomValues(tail);
+      const parts = []; for (let i = 0; i < ${largeMb}; i++) parts.push(block); parts.push(tail);
+      const big = new File(parts, 'duzy.bin', { type: 'application/octet-stream' });
+      const dt = new DataTransfer(); dt.items.add(big);
+      const input = document.querySelector('input[type=file][multiple]');
+      input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+      const t = performance.now();
+      await $wait(() => document.querySelector('.uploads')?.textContent.includes('Wysłano wszystko'), 30 * 60000);
+      const upMs = performance.now() - t;
+      const tile = await $wait(() => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('duzy.bin')));
+      tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await $click('Pobierz');
+      const frame = await $wait(() => document.querySelector('iframe[src^="/__nk/stream/"]'));
+      const url = frame.getAttribute('src').replace('?dl=1', '');
+      const size = big.size;
+      const checks = [[0, 99], [size - 20000, size - 1], [Math.floor(size / 2) - 7, Math.floor(size / 2) + 70000]];
+      for (const [a, b] of checks) {
+        const r = await fetch(url, { headers: { Range: 'bytes=' + a + '-' + b } });
+        const got = new Uint8Array(await r.arrayBuffer());
+        const exp = new Uint8Array(await big.slice(a, b + 1).arrayBuffer());
+        if (got.length !== exp.length || got.some((v, i) => v !== exp[i])) throw new Error('large range mismatch ' + a);
+      }
+      const t2 = performance.now();
+      const r = await fetch(url);
+      const reader = r.body.getReader(); let n = 0;
+      for (;;) { const { value, done } = await reader.read(); if (done) break; n += value.length; }
+      if (n !== size) throw new Error('full stream length ' + n);
+      return { size, upMs, downMs: performance.now() - t2, heap: performance.memory?.usedJSHeapSize };
+    `);
+    const mb = res.size / 1048576;
+    log(`upload ${(mb / (res.upMs / 1000)).toFixed(0)} MB/s, decrypt-stream ${(mb / (res.downMs / 1000)).toFixed(0)} MB/s, JS heap ${(res.heap / 1048576).toFixed(0)} MB, total ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    const onDisk = walk(vaultDir).map((f) => fs.statSync(f).size).sort((a, b) => b - a)[0];
+    log(`largest object on disk: ${onDisk} bytes (plaintext ${res.size})`);
+  }
+
+  log('PASS');
+}
+
+app.whenReady().then(main).then(
+  () => {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    app.exit(0);
+  },
+  (e) => {
+    console.error('[e2e] FAIL', e);
+    app.exit(1);
+  },
+);
