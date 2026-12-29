@@ -406,6 +406,43 @@ async function main() {
     return { folderHref, fileHref: tileOf('zdjęcie').querySelector('a.tile-link').getAttribute('href') };
   `);
 
+  log('list view: click Name / Size / Modified to sort, again to reverse; folders stay on top');
+  await js(`
+    $q('.seg button[title="List"]').click();
+    await $wait(() => document.querySelector('table.list'));
+    const head = (n) => [...document.querySelectorAll('table.list th .th-sort')].find(b => b.textContent.startsWith(n));
+    const rows = () => [...document.querySelectorAll('table.list tbody tr')].map(r => ({
+      folder: r.querySelector('td.num').textContent === '',
+      name: r.querySelector('.row-link').textContent.trim(),
+      size: r.querySelector('td.num').textContent,
+    }));
+    const unit = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 };
+    const bytes = (t) => { const m = /([\\d.]+)\\s*(B|KB|MB|GB)/.exec(t); return m ? +m[1] * unit[m[2]] : 0; };
+    const check = (what, cmp) => {
+      const r = rows();
+      const firstFile = r.findIndex(x => !x.folder);
+      if (r.slice(firstFile).some(x => x.folder)) throw new Error(what + ': folders not on top');
+      const files = r.slice(firstFile);
+      for (let i = 1; i < files.length; i++) if (cmp(files[i - 1], files[i]) > 0) throw new Error(what + ': wrong order ' + files.map(x => x.name + ' ' + x.size).join(', '));
+      return files.map(x => x.name);
+    };
+    head('Size').click();
+    await $wait(() => head('Size').closest('th').getAttribute('aria-sort') === 'descending');
+    const bigFirst = check('size desc', (a, b) => bytes(b.size) - bytes(a.size));
+    head('Size').click();
+    await $wait(() => head('Size').closest('th').getAttribute('aria-sort') === 'ascending');
+    const smallFirst = check('size asc', (a, b) => bytes(a.size) - bytes(b.size));
+    if (bigFirst[0] === smallFirst[0]) throw new Error('reversing changed nothing');
+    head('Modified').click();
+    await $wait(() => head('Modified').closest('th').getAttribute('aria-sort') === 'descending');
+    head('Name').click();
+    await $wait(() => head('Name').closest('th').getAttribute('aria-sort') === 'ascending');
+    check('name asc', (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+    if (JSON.parse(localStorage.getItem('nk-sort')).key !== 'name') throw new Error('sort not remembered');
+    $q('.seg button[title="Grid"]').click();
+    await $wait(() => document.querySelector('.grid'));
+  `);
+
   log('a file link in a new window: unlock, the file opens; two windows edit the vault at once');
   {
     const win2 = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { partition: 'e2e-mem', backgroundThrottling: false, contextIsolation: true, sandbox: true } });

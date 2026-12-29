@@ -52,7 +52,19 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const searching = isSearch(query);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const items = searching ? vault.search(query) : vault.children(folder);
+  const [sort, setSort] = useState<Sort>(readSort);
+  useEffect(() => localStorage.setItem('nk-sort', JSON.stringify(sort)), [sort]);
+  const items = sortEntries(searching ? vault.search(query) : vault.children(folder), sort);
+  /** Click on a column header: sort by it; again: reverse. */
+  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== 'name' }));
+  const sortHead = (key: SortKey, label: string, className = '') => (
+    <th className={className} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+      <button className={'th-sort' + (sort.key === key ? ' on' : '')} onClick={() => sortBy(key)}>
+        {label}
+        <span className="th-arrow">{sort.key === key ? (sort.desc ? '↓' : '↑') : ''}</span>
+      </button>
+    </th>
+  );
   const crumbs = vault.pathOf(folder);
   const files = items.filter((e) => e.type === 'file');
   const stats = vault.stats();
@@ -418,10 +430,10 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             <table className="list">
               <thead>
                 <tr>
-                  <th>{t('col.name')}</th>
+                  {sortHead('name', t('col.name'))}
                   <th>{t('col.tags')}</th>
-                  <th className="num">{t('col.size')}</th>
-                  <th>{t('col.modified')}</th>
+                  {sortHead('size', t('col.size'), 'num')}
+                  {sortHead('mtime', t('col.modified'))}
                 </tr>
               </thead>
               <tbody>
@@ -606,6 +618,36 @@ async function filesFromDrop(dt: DataTransfer): Promise<PendingFile[]> {
   };
   for (const e of entries) await walk(e, []);
   return out;
+}
+
+type SortKey = 'name' | 'size' | 'mtime';
+interface Sort {
+  key: SortKey;
+  desc: boolean;
+}
+
+function readSort(): Sort {
+  try {
+    const s = JSON.parse(localStorage.getItem('nk-sort') ?? '');
+    if (['name', 'size', 'mtime'].includes(s?.key)) return { key: s.key, desc: !!s.desc };
+  } catch {}
+  return { key: 'name', desc: false };
+}
+
+const byName = (a: Entry, b: Entry) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+/** Folders first (by name when sorting by size: they show none), then files by the chosen column; ties by name. */
+export function sortEntries(list: Entry[], sort: Sort): Entry[] {
+  const dir = sort.desc ? -1 : 1;
+  return [...list].sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
+    let c = 0;
+    if (sort.key === 'name') c = byName(a, b);
+    else if (sort.key === 'mtime') c = (a.mtime ?? 0) - (b.mtime ?? 0);
+    else if (a.type === 'file') c = (a.size ?? 0) - (b.size ?? 0);
+    else return byName(a, b);
+    return c * dir || byName(a, b);
+  });
 }
 
 interface Route {
