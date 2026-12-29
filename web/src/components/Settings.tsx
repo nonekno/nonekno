@@ -29,27 +29,31 @@ export function Settings({
   const t = useT();
   const [tab, setTab] = useState<Tab>('info');
   return (
-    <Modal title={t('set.title')} onClose={onClose}>
-      <div className="tabs">
-        {TABS.map(([k, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {t(l)}
-          </button>
-        ))}
+    <Modal title={t('set.title')} onClose={onClose} className="wide">
+      <div className="settings">
+        <nav className="tabs vertical">
+          {TABS.map(([k, l]) => (
+            <button key={k} className={(tab === k ? 'on' : '') + (k === 'delete' ? ' danger' : '')} onClick={() => setTab(k)}>
+              {t(l)}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-body">
+          {tab === 'info' && <Info session={session} />}
+          {tab === 'password' && <Password session={session} onDone={onClose} />}
+          {tab === 'location' && (
+            <Location
+              session={session}
+              onDone={() => {
+                onVaultChanged();
+                onClose();
+              }}
+            />
+          )}
+          {tab === 'appearance' && <AppearanceSettings />}
+          {tab === 'delete' && <Delete session={session} onDeleted={onDeleted} />}
+        </div>
       </div>
-      {tab === 'info' && <Info session={session} />}
-      {tab === 'password' && <Password session={session} onDone={onClose} />}
-      {tab === 'location' && (
-        <Location
-          session={session}
-          onDone={() => {
-            onVaultChanged();
-            onClose();
-          }}
-        />
-      )}
-      {tab === 'appearance' && <AppearanceSettings />}
-      {tab === 'delete' && <Delete session={session} onDeleted={onDeleted} />}
     </Modal>
   );
 }
