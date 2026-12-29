@@ -11,6 +11,7 @@
 import * as api from './api';
 import {
   DEFAULT_CHUNK,
+  HEADER_LEN,
   type KdfParams,
   type Sealed,
   buildHeader,
@@ -34,6 +35,7 @@ import {
   utf8,
 } from './crypto';
 import { streamUrl } from './stream';
+import { mergeEntries } from './merge';
 import { type Query, matches } from './search';
 import { type Picture, imageThumb, mediaDuration, videoPreviews } from './media';
 import { I18nError } from './i18n';
@@ -103,6 +105,8 @@ interface IndexDoc {
   updated: number;
   entries: Record<string, Entry>;
 }
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** Vault errors carry a translation key (see i18n.ts). */
 export const VaultError = I18nError;
@@ -179,6 +183,13 @@ export interface UploadProgress {
 export class Vault {
   private doc!: IndexDoc;
   private lastCipher: Uint8Array<ArrayBuffer> | null = null;
+  /** Entries as last read from / written to storage (id -> JSON), the merge base. */
+  private base = new Map<string, string>();
+  /** Tells other windows of this browser that the index changed. */
+  private channel: BroadcastChannel | null = null;
+  private onVisible = () => {
+    if (document.visibilityState === 'visible') void this.refresh();
+  };
   private saving: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
   version = 0;
@@ -202,7 +213,68 @@ export class Vault {
     if (h.id !== vaultId) throw new VaultError('err.otherVault');
     const v = new Vault(mountId, vaultId, await importAesKey(fromB64(masterKey)));
     await v.reload();
+    if (typeof BroadcastChannel === 'function') {
+      v.channel = new BroadcastChannel(`nonekno-${vaultId}`);
+      v.channel.onmessage = () => void v.refresh();
+    }
+    // Changes made on other devices show up when the window comes back to the front.
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', v.onVisible);
     return v;
+  }
+
+  private setBase(entries: Record<string, Entry>) {
+    this.base = new Map(Object.entries(entries).map(([id, e]) => [id, JSON.stringify(e)]));
+  }
+
+  /** One index writer at a time across this browser's windows (where Web Locks exist). */
+  private withIndexLock<T>(fn: () => Promise<T>): Promise<T> {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    return locks ? (locks.request(`nonekno-index-${this.id}`, fn) as unknown as Promise<T>) : fn();
+  }
+
+  /**
+   * Pull changes another window or device saved since we last read or wrote the index,
+   * merging them into ours. Every write starts the index with a fresh random key and IV,
+   * so its first bytes tell whether it changed without downloading all of it.
+   */
+  private async mergeRemote(): Promise<boolean> {
+    if (!this.lastCipher) return false;
+    let head: Uint8Array;
+    try {
+      head = await api.getRange(this.mountId, INDEX, 0, HEADER_LEN - 1);
+    } catch {
+      return false; // missing or unreadable: our next write restores it
+    }
+    if (sameBytes(head, this.lastCipher.subarray(0, HEADER_LEN))) return false;
+    const ct = await api.getObject(this.mountId, INDEX);
+    if (!ct) return false;
+    let theirs: IndexDoc;
+    try {
+      theirs = JSON.parse(decodeUtf8(await decryptBuffer(this.master, ct))) as IndexDoc;
+      if (theirs.format !== 'nonekno-index') throw new Error('format');
+    } catch (e) {
+      console.warn('nonekno: the stored index changed but cannot be read; keeping ours', e);
+      return false;
+    }
+    this.doc.entries = mergeEntries(this.base, this.doc.entries, theirs.entries);
+    this.lastCipher = ct;
+    this.setBase(theirs.entries);
+    this.changed();
+    return true;
+  }
+
+  /** Show what other windows / devices saved (nothing happens when nothing changed). */
+  refresh(): Promise<void> {
+    const run = async () => {
+      if (this.closed) return;
+      const merged = await this.withIndexLock(() => this.mergeRemote());
+      // Changes of ours not yet written were kept by the merge: write the combined index.
+      // (Queued, not awaited: it runs after this refresh in the same queue.)
+      if (merged && Object.entries(this.doc.entries).some(([id, e]) => this.base.get(id) !== JSON.stringify(e))) void this.save().catch(() => {});
+    };
+    const p = this.saving.then(run, run);
+    this.saving = p.catch(() => {});
+    return p.catch((e) => console.warn('nonekno: refresh failed', e));
   }
 
   async reload(): Promise<void> {
@@ -214,6 +286,7 @@ export class Vault {
         if (doc.format !== 'nonekno-index') throw new Error('format');
         this.doc = doc;
         this.lastCipher = ct;
+        this.setBase(doc.entries);
         if (key === INDEX_BAK) console.warn('nonekno: main index damaged, using the backup');
         this.changed();
         return;
@@ -236,15 +309,20 @@ export class Vault {
 
   /** Persist the index. Saves are serialized; the previous version goes to index.bak.nkv. */
   private save(): Promise<void> {
-    this.doc.updated = Date.now();
-    const snapshot = JSON.stringify(this.doc);
     this.changed();
-    const run = async () => {
-      const ct = await encryptBuffer(this.master, utf8(snapshot));
-      if (this.lastCipher) await api.putObject(this.mountId, INDEX_BAK, this.lastCipher);
-      await api.putObject(this.mountId, INDEX, ct);
-      this.lastCipher = ct;
-    };
+    const run = () =>
+      this.withIndexLock(async () => {
+        await this.mergeRemote(); // someone else saved meanwhile: keep their changes too
+        this.doc.updated = Date.now();
+        // The merge base must be exactly what gets stored, not later edits made while writing.
+        const written = new Map(Object.entries(this.doc.entries).map(([id, e]) => [id, JSON.stringify(e)]));
+        const ct = await encryptBuffer(this.master, utf8(JSON.stringify(this.doc)));
+        if (this.lastCipher) await api.putObject(this.mountId, INDEX_BAK, this.lastCipher);
+        await api.putObject(this.mountId, INDEX, ct);
+        this.lastCipher = ct;
+        this.base = written;
+        this.channel?.postMessage('saved');
+      });
     this.pendingSaves++;
     const p = this.saving.then(run, run);
     this.saving = p.finally(() => this.pendingSaves--);
@@ -268,6 +346,9 @@ export class Vault {
   /** Stop background work and free decrypted previews (on lock). */
   dispose(): void {
     this.closed = true;
+    this.channel?.close();
+    this.channel = null;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);
     for (const p of this.pictureUrls.values()) p.then(URL.revokeObjectURL, () => {});
     this.pictureUrls.clear();
   }

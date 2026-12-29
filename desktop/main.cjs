@@ -29,7 +29,19 @@ async function start() {
     return r.canceled ? null : r.filePaths[0];
   });
 
-  win = new BrowserWindow({
+  win = createWindow(origin);
+  Menu.setApplicationMenu(null);
+  await win.loadURL(origin);
+  if (process.env.NONEKNO_SMOKE) return smoke(win);
+  win.show();
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+/** A window on our origin; links to folders / files can open further ones (each asks for the password). */
+function createWindow(origin) {
+  const w = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 720,
@@ -47,24 +59,35 @@ async function start() {
       spellcheck: false,
     },
   });
-  Menu.setApplicationMenu(null);
+  const openWindow = (url) => {
+    const n = createWindow(origin);
+    n.once('ready-to-show', () => n.show());
+    n.loadURL(url);
+  };
 
   // Stay on our origin; open external links in the system browser.
-  win.webContents.on('will-navigate', (e, url) => {
+  w.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(origin)) {
       e.preventDefault();
       shell.openExternal(url);
     }
   });
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(origin)) shell.openExternal(url);
+  w.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(origin + '/')) openWindow(url); // middle click / Ctrl+click on a folder or file
+    else shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.webContents.on('before-input-event', (_e, input) => {
-    if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools();
+  // No built-in context menu in Electron: offer "open in new window" on folder / file links.
+  w.webContents.on('context-menu', (_e, p) => {
+    if (p.linkURL && p.linkURL.startsWith(origin + '/')) {
+      Menu.buildFromTemplate([{ label: 'Otwórz w nowym oknie', click: () => openWindow(p.linkURL) }]).popup({ window: w });
+    }
+  });
+  w.webContents.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12') w.webContents.toggleDevTools();
     // Browser-style history keys (the app keeps the current folder in the URL).
     if (input.type === 'keyDown' && input.alt && !input.control && !input.meta) {
-      const h = win.webContents.navigationHistory;
+      const h = w.webContents.navigationHistory;
       if (input.key === 'ArrowLeft' && h.canGoBack()) h.goBack();
       if (input.key === 'ArrowRight' && h.canGoForward()) h.goForward();
     }
@@ -73,13 +96,13 @@ async function start() {
   // The page blocks unload while uploads/index writes are running; Electron would
   // otherwise silently refuse to close, so ask the user.
   // Mouse back/forward buttons (Windows / Linux).
-  win.on('app-command', (_e, cmd) => {
-    const h = win.webContents.navigationHistory;
+  w.on('app-command', (_e, cmd) => {
+    const h = w.webContents.navigationHistory;
     if (cmd === 'browser-backward' && h.canGoBack()) h.goBack();
     if (cmd === 'browser-forward' && h.canGoForward()) h.goForward();
   });
-  win.webContents.on('will-prevent-unload', (e) => {
-    const choice = dialog.showMessageBoxSync(win, {
+  w.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(w, {
       type: 'warning',
       buttons: ['Zamknij mimo to', 'Anuluj'],
       defaultId: 1,
@@ -91,25 +114,21 @@ async function start() {
     if (choice === 0) e.preventDefault();
   });
 
-  await win.loadURL(origin);
-  if (process.env.NONEKNO_SMOKE) {
-    // CI check: the app boots, the service worker takes control, the desktop bridge exists.
-    const r = await win.webContents.executeJavaScript(`new Promise((res) => {
-      const t = Date.now();
-      (function poll() {
-        const ok = navigator.serviceWorker.controller && document.querySelector('.card');
-        if (ok || Date.now() - t > 15000) res({ sw: !!navigator.serviceWorker.controller, ui: !!document.querySelector('.card'), bridge: typeof window.noneknoDesktop?.pickFolder === 'function' });
-        else setTimeout(poll, 100);
-      })();
-    })`);
-    console.log('smoke', JSON.stringify(r));
-    app.exit(r.sw && r.ui && r.bridge ? 0 : 1);
-    return;
-  }
-  win.show();
-  win.on('closed', () => {
-    win = null;
-  });
+  return w;
+}
+
+/** CI check: the app boots, the service worker takes control, the desktop bridge exists. */
+async function smoke(win) {
+  const r = await win.webContents.executeJavaScript(`new Promise((res) => {
+    const t = Date.now();
+    (function poll() {
+      const ok = navigator.serviceWorker.controller && document.querySelector('.card');
+      if (ok || Date.now() - t > 15000) res({ sw: !!navigator.serviceWorker.controller, ui: !!document.querySelector('.card'), bridge: typeof window.noneknoDesktop?.pickFolder === 'function' });
+      else setTimeout(poll, 100);
+    })();
+  })`);
+  console.log('smoke', JSON.stringify(r));
+  app.exit(r.sw && r.ui && r.bridge ? 0 : 1);
 }
 
 app.on('second-instance', () => {

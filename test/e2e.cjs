@@ -382,6 +382,72 @@ async function main() {
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));
   `);
 
+  log('URL names the selection and the open file; Back closes the viewer');
+  const links = await js(`
+    [...document.querySelectorAll('.crumb')][0].click();
+    await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    const tileOf = (n) => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes(n));
+    const folderHref = tileOf('Dokumenty').querySelector('a.tile-link').getAttribute('href');
+    if (!/^#\\/f\\/[A-Za-z0-9_-]+$/.test(folderHref)) throw new Error('folder link ' + folderHref);
+    tileOf('zdjęcie').click();
+    await $wait(() => /\\/s\\/[A-Za-z0-9_-]+$/.test(location.hash));
+    const selHash = location.hash;
+    tileOf('zdjęcie').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await $wait(() => document.querySelector('.viewer') && /\\/v\\/[A-Za-z0-9_-]+$/.test(location.hash));
+    history.back();
+    await $wait(() => !document.querySelector('.viewer') && location.hash === selHash);
+    // In list view the name is the link.
+    $q('.seg button[title="List"]')?.click();
+    await $wait(() => document.querySelector('a.row-link'));
+    const rowHref = [...document.querySelectorAll('a.row-link')].find(a => a.textContent.includes('Dokumenty')).getAttribute('href');
+    if (rowHref !== folderHref) throw new Error('row link ' + rowHref);
+    $q('.seg button[title="Grid"]')?.click();
+    await $wait(() => document.querySelector('.grid'));
+    return { folderHref, fileHref: tileOf('zdjęcie').querySelector('a.tile-link').getAttribute('href') };
+  `);
+
+  log('a file link in a new window: unlock, the file opens; two windows edit the vault at once');
+  {
+    const win2 = new BrowserWindow({ show: false, width: 1200, height: 800, webPreferences: { partition: 'e2e-mem', backgroundThrottling: false, contextIsolation: true, sandbox: true } });
+    win2.webContents.on('console-message', (e) => { if (e.level === 'error') console.log('[page2]', e.message); });
+    await win2.loadURL(`http://127.0.0.1:${port}/${links.fileHref}`);
+    const js2 = (code) => win2.webContents.executeJavaScript(`(async () => { ${code} })()`);
+    await js2(helpers);
+    await js2(`
+      await $wait(() => document.querySelector('input[type=password]'));
+      $set(document.querySelector('input[type=password]'), ${JSON.stringify(PASSWORD)});
+      await $click('Unlock');
+      await $wait(() => document.querySelector('.viewer-title')?.textContent.includes('zdjęcie'));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await $wait(() => !document.querySelector('.viewer') && /\\/s\\/[A-Za-z0-9_-]+$/.test(location.hash));
+      if (!document.querySelector('.tile.sel')?.textContent.includes('zdjęcie')) throw new Error('file not selected after closing');
+    `);
+    // Both windows add a folder at the same moment: neither change may be lost, and each
+    // window shows the other's folder without a reload.
+    const mk = (name) => `
+      await $click('New folder');
+      await $wait(() => $labelInput('Folder name'));
+      $set($labelInput('Folder name'), '${name}');
+      await $click('Create');
+      await $wait(() => !document.querySelector('.modal'));
+    `;
+    await Promise.all([js(mk('Okno A')), js2(mk('Okno B'))]);
+    const both = `await $wait(() => ['Okno A', 'Okno B'].every(n => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes(n))), 15000);`;
+    await Promise.all([js(both), js2(both)]);
+    // A rename in one window and a delete of something else in the other.
+    await js2(`
+      [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Okno B')).click();
+      await $click('Rename');
+      await $wait(() => $labelInput('New name'));
+      $set($labelInput('New name'), 'Okno B2');
+      await $click('Save');
+      await $wait(() => !document.querySelector('.modal'));
+    `);
+    await js(`await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Okno B2')), 15000);`);
+    win2.destroy();
+    log('new window ok; concurrent edits from two windows kept');
+  }
+
   log('delete folder with contents');
   const before = storage.list().filter((r) => r.startsWith('d/')).length;
   await js(`

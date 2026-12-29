@@ -33,12 +33,12 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     () => vault.version,
   );
   const [route, setRoute] = useState<Route>(readRoute);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => (route.sel ? new Set([route.sel]) : new Set()));
   const [anchor, setAnchor] = useState<string | null>(null);
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('nk-view') as 'grid' | 'list') || 'grid');
   const [showPanel, setShowPanel] = useState(() => localStorage.getItem('nk-panel') !== '0');
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [viewing, setViewing] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(() => route.view);
   const [error, setError] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -67,30 +67,38 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   // Forward (buttons, Alt+arrows, mouse) work. Only random ids go in the hash.
   useEffect(() => {
     const onPop = () => {
-      setRoute(readRoute());
-      setSelected(new Set());
-      setAnchor(null);
+      const r = readRoute();
+      setRoute(r);
+      setSelected(r.sel ? new Set([r.sel]) : new Set());
+      setAnchor(r.sel);
+      setViewing(r.view);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+  // The URL also names the selected item (one) and the open file, so a reload or a
+  // link opened in a new tab shows the same thing. Selecting replaces the history
+  // entry; folders, searches and opening a file add one.
+  const selId = selected.size === 1 ? [...selected][0] : null;
+  const shownSel = selId && vault.get(selId) ? selId : null;
+  const shownView = viewing && vault.get(viewing)?.type === 'file' ? viewing : null;
   useEffect(() => {
-    // Keep the URL canonical when the route fell back (no new history entry).
-    const want = routeHash({ folder, q: route.q });
+    const want = routeHash({ folder, q: route.q, sel: shownSel, view: shownView });
     if (location.hash !== want) history.replaceState(history.state, '', want || location.pathname + location.search);
-  }, [folder, route.q]);
+  }, [folder, route.q, shownSel, shownView]);
 
   /** `replace`: update the URL without a new history entry (typing in the search box). */
-  function navigate(next: Route, replace = false) {
-    const h = routeHash(next);
+  function navigate(next: Omit<Route, 'sel' | 'view'>, replace = false) {
+    const h = routeHash({ ...next, sel: null, view: null });
     if (location.hash !== h) {
       const url = h || location.pathname + location.search;
       if (replace) history.replaceState(history.state, '', url);
       else history.pushState(null, '', url);
     }
-    setRoute(next);
+    setRoute({ ...next, sel: null, view: null });
     setSelected(new Set());
     setAnchor(null);
+    setViewing(null);
   }
 
   function go(id: string | null) {
@@ -117,8 +125,21 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
 
   function open(e: Entry) {
     if (e.type === 'folder') go(e.id);
-    else setViewing(e.id);
+    else {
+      // A history entry of its own: Back closes the viewer.
+      history.pushState({ nkViewer: true }, '', routeHash({ folder, q: route.q, sel: shownSel, view: e.id }));
+      setViewing(e.id);
+    }
   }
+
+  function closeViewer() {
+    if (history.state?.nkViewer) history.back(); // popstate clears `viewing`
+    else setViewing(null);
+  }
+
+  /** Link target of an item, for "open in new tab" (middle click, context menu). */
+  const hrefOf = (e: Entry) =>
+    (e.type === 'folder' ? routeHash({ folder: e.id, q: '', sel: null, view: null }) : routeHash({ folder: e.parent, q: '', sel: e.id, view: e.id })) || '#';
 
   function download(e: Entry) {
     // Navigating a hidden iframe to the service-worker URL streams the decrypted file
@@ -381,6 +402,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                   {...folderDnD(e)}
                   title={e.name}
                 >
+                  {/* Covers the tile: right click / middle click open it in a new tab. */}
+                  <a className="tile-link" href={hrefOf(e)} aria-label={e.name} tabIndex={-1} draggable={false} onClick={(ev) => ev.preventDefault()} />
                   <Thumb vault={vault} entry={e} size={42} className="tile-icon" />
                   <div className="tile-name">{e.name}</div>
                   <div className="tile-meta muted">
@@ -414,7 +437,9 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                   >
                     <td>
                       <Thumb vault={vault} entry={e} size={18} className="row-icon" />{' '}
-                      {e.name}
+                      <a className="row-link" href={hrefOf(e)} onClick={(ev) => ev.preventDefault()} draggable={false}>
+                        {e.name}
+                      </a>
                     </td>
                     <td>{tagChips(e, 4)}</td>
                     <td className="num muted">{e.type === 'folder' ? '' : formatBytes(e.size ?? 0)}</td>
@@ -477,7 +502,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
           entry={vault.get(viewing)!}
           siblings={files}
           onNavigate={setViewing}
-          onClose={() => setViewing(null)}
+          onClose={closeViewer}
           onDownload={download}
         />
       )}
@@ -587,21 +612,31 @@ interface Route {
   folder: string | null;
   /** Search phrase, '' when not searching. */
   q: string;
+  /** The selected item, when exactly one is selected. */
+  sel: string | null;
+  /** The file open in the viewer. */
+  view: string | null;
 }
 
-/** #/f/<folderId>, #/q/<phrase>, #/f/<folderId>/q/<phrase>; root = no hash. (#/t/<tag> from older links = "[tag]".) */
+const ID = '([A-Za-z0-9_-]+)';
+const ROUTE_RE = new RegExp('^#/(?:f/' + ID + '/?)?(?:s/' + ID + '/?)?(?:v/' + ID + '/?)?(?:(q|t)/(.*))?$');
+
+/**
+ * #/f/<folderId>/s/<selectedId>/v/<openFileId>/q/<phrase>, every part optional; root =
+ * no hash. Only random ids and the search phrase appear. (#/t/<tag> from older links = "[tag]".)
+ */
 function readRoute(): Route {
-  const m = /^#\/(?:f\/([A-Za-z0-9_-]+)\/?)?(?:(q|t)\/(.*))?$/.exec(location.hash);
-  if (!m) return { folder: null, q: '' };
+  const m = ROUTE_RE.exec(location.hash);
+  if (!m) return { folder: null, q: '', sel: null, view: null };
   let q = '';
   try {
-    q = m[3] ? decodeURIComponent(m[3]) : '';
+    q = m[5] ? decodeURIComponent(m[5]) : '';
   } catch {}
-  if (m[2] === 't' && q) q = `[${q}]`;
-  return { folder: m[1] ?? null, q };
+  if (m[4] === 't' && q) q = '[' + q + ']';
+  return { folder: m[1] ?? null, sel: m[2] ?? null, view: m[3] ?? null, q };
 }
 
 function routeHash(r: Route): string {
-  const parts = [r.folder ? `f/${r.folder}` : '', r.q ? `q/${encodeURIComponent(r.q)}` : ''].filter(Boolean);
+  const parts = [r.folder && 'f/' + r.folder, r.sel && 's/' + r.sel, r.view && 'v/' + r.view, r.q && 'q/' + encodeURIComponent(r.q)].filter(Boolean);
   return parts.length ? '#/' + parts.join('/') : '';
 }

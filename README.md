@@ -9,6 +9,7 @@ A web app for storing and browsing **encrypted** files (text, images, audio, vid
 - Opened files are decrypted as a stream by a Service Worker: video and audio can be seeked, and a multi-gigabyte file is never loaded into memory whole.
 - Images and videos get thumbnails, and videos a storyboard for the timeline hover preview. Both are made in the browser at upload time and stored encrypted like any other file. Older files get theirs in the background.
 - Video player with YouTube-style controls: frame preview when hovering the timeline, click the left / right part of the picture to skip 10 s back / forward, the middle to play / pause, keys Space/K, ←/→, J/L, M, F.
+- The address names the open folder, the selected item and the open file, so Back / Forward, reloads and links work. Folders and files can be opened in a new tab (middle click or the context menu); the new tab asks for the password.
 - Files and folders can carry tags (encrypted too).
 - A profile (account) has a password and exactly one vault. All keys live only in memory, so closing the window locks the vault.
 
@@ -144,10 +145,9 @@ The file format and key hierarchy are described in [docs/FORMAT.md](docs/FORMAT.
 - Storage and server see only ciphertext, the number of objects and their approximate sizes. They don't know names, folder structure, file types or content.
 - The server knows the backend configuration (path, NAS credentials), but only in memory and only during a session. It never knows the vault key.
 - Protection is only as strong as the password. Argon2id (64 MB) slows down guessing but doesn't replace a good password. **The password cannot be recovered.**
-- The app assumes one writer at a time. Two windows changing the same vault simultaneously may overwrite each other's index, although the previous version remains in `index.bak.nkv`.
+- Several windows (or devices) can use one vault at once. Before every index write the app checks whether someone else saved in the meantime and merges per entry: changes to different items are all kept, a deletion wins over an edit, and for the same item edited on both sides the later write wins. Windows of one browser also take turns writing and refresh each other at once; other devices' changes appear when the window comes back to the front. Two devices writing in the very same instant can still lose one change; the previous index version stays in `index.bak.nkv`.
 
 ## Roadmap
 
 - [ ] backends: S3 and compatible, WebDAV, Dropbox, Google Drive
 - [ ] desktop installer (electron-builder)
-- [ ] merging concurrent index changes
