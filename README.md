@@ -12,6 +12,24 @@ A web app for storing and browsing **encrypted** files (text, images, audio, vid
 - Files and folders can carry tags (encrypted too).
 - A profile (account) has a password and exactly one vault. All keys live only in memory, so closing the window locks the vault.
 
+## Quick start (one command)
+
+```sh
+docker run -d --name nonekno --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v nonekno-data:/data \
+  ghcr.io/nonekno/nonekno:latest
+```
+
+Open http://localhost:8787, create a profile, choose **NAS / network share (SMB)** (or a local folder, see below) and you're done. Profiles are kept in the `nonekno-data` volume; the files themselves stay encrypted in your storage. Update with `docker pull ghcr.io/nonekno/nonekno:latest`, then remove and re-run the container.
+
+Useful additions to the command:
+
+- `-e NONEKNO_IDLE_TIMEOUT=30`: auto-lock after 30 minutes without activity (default 15, `-1` = never),
+- `-v /path/on/host:/vaults`: a host folder for vaults on local disk (vault path in the app: `/vaults/my-vault`),
+- `-e NONEKNO_BASIC_AUTH=user:long-password`: an extra password prompt in front of the app.
+
+The browser only allows the app's cryptography on `localhost` or over **HTTPS**. To use it from other devices (e.g. the container runs on a NAS), publish the port on the network (`-p 8787:8787`) and put a TLS reverse proxy in front of it — see [Container](#container-cloud-nas).
+
 ## Running
 
 ### Desktop (Windows/macOS/Linux, Electron)
@@ -75,6 +93,7 @@ npm run test:e2e     # full UI test in Chromium (Electron); LARGE_MB=1024 adds a
 | `NONEKNO_DATA_DIR` | `./data` | profile directory |
 | `NONEKNO_LOCAL_ROOTS` | none (unrestricted) | allowed vault directories for the local backend, separated by `;` (Windows) or `:` (other systems) |
 | `NONEKNO_BASIC_AUTH` | none | `user:password`: HTTP Basic in front of the whole app |
+| `NONEKNO_IDLE_TIMEOUT` | `15` | auto-lock after this many minutes without user activity (pointer, keyboard; playing media and running uploads count as activity); `-1` = never |
 | `NONEKNO_ALLOWED_HOSTS` | loopback when `HOST` is loopback | allowed `Host` headers (DNS rebinding protection) |
 
 ## Architecture

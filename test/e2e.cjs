@@ -439,6 +439,40 @@ async function main() {
     log(`largest object on disk: ${onDisk} bytes (plaintext ${res.size})`);
   }
 
+  log('auto-lock: NONEKNO_IDLE_TIMEOUT (here 3 s); activity keeps the vault open, idleness locks it');
+  process.env.NONEKNO_IDLE_TIMEOUT = '0.05';
+  const idle = await startServer({ host: '127.0.0.1', port: 0 });
+  delete process.env.NONEKNO_IDLE_TIMEOUT;
+  await win.loadURL(`http://127.0.0.1:${idle.port}`);
+  await js(helpers);
+  const lock = await js(`
+    const info = await (await fetch('/api/info')).json();
+    if (info.idleTimeoutMinutes !== 0.05) throw new Error('idle setting ' + JSON.stringify(info));
+    await $wait(() => $btn('Unlock'));
+    $set(document.querySelector('input[type=password]'), ${JSON.stringify(PASSWORD)});
+    await $click('Unlock');
+    await $wait(() => $btn('Upload files'));
+    const t0 = Date.now();
+    while (Date.now() - t0 < 6000) {
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: Math.random() * 100 }));
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!$btn('Upload files')) throw new Error('locked despite activity');
+    return Date.now();
+  `);
+  // The lock reloads the page, which ends any script running in it: poll from here.
+  let lockedAfterMs = -1;
+  for (const t0 = Date.now(); Date.now() - t0 < 15000; ) {
+    await new Promise((r) => setTimeout(r, 250));
+    const locked = await js(`return document.body.textContent.includes('locked after a period of inactivity');`).catch(() => false);
+    if (locked) {
+      lockedAfterMs = Date.now() - lock;
+      break;
+    }
+  }
+  if (lockedAfterMs < 0) throw new Error('not auto-locked');
+  log('auto-locked after', lockedAfterMs, 'ms idle');
+
   log('PASS');
 }
 

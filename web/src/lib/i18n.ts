@@ -14,6 +14,7 @@ const en = {
   'app.cannotStart': 'Cannot start',
   'app.insecure': 'The app needs a secure connection (HTTPS or localhost) — without it the browser does not provide cryptography.',
   'app.sessionExpired': 'Your session expired. Please sign in again.',
+  'app.idleLocked': 'The vault was locked after a period of inactivity.',
   'app.language': 'Language',
 
   // login
@@ -41,7 +42,7 @@ const en = {
 
   // backend fields
   'backend.storage': 'Storage',
-  'backend.local': 'Local folder / NAS',
+  'backend.local': 'Local folder',
   'backend.soon': '{name} (coming soon)',
   'backend.smb': 'NAS / network share (SMB)',
   'backend.smbAddress': 'Network folder',
@@ -271,6 +272,7 @@ const pl: Record<Key, string | Plural> = {
   'app.cannotStart': 'Nie można uruchomić',
   'app.insecure': 'Aplikacja wymaga bezpiecznego połączenia (HTTPS lub localhost) — bez niego przeglądarka nie udostępnia kryptografii.',
   'app.sessionExpired': 'Sesja wygasła. Zaloguj się ponownie.',
+  'app.idleLocked': 'Sejf został zablokowany po okresie bezczynności.',
   'app.language': 'Język',
 
   'login.loading': 'Wczytywanie…',
@@ -296,7 +298,7 @@ const pl: Record<Key, string | Plural> = {
   'create.errPath': 'Wskaż folder sejfu',
 
   'backend.storage': 'Magazyn',
-  'backend.local': 'Folder lokalny / NAS',
+  'backend.local': 'Folder lokalny',
   'backend.soon': '{name} (wkrótce)',
   'backend.smb': 'NAS / udział sieciowy (SMB)',
   'backend.smbAddress': 'Folder sieciowy',

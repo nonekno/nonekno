@@ -121,3 +121,13 @@ test('expired/unknown mount returns 410', async () => {
   const r = await fetch(`${base}/api/m/${'0'.repeat(48)}/stat?key=x`);
   assert.equal(r.status, 410);
 });
+
+test('NONEKNO_IDLE_TIMEOUT: minutes, -1 = never, invalid -> 15', async () => {
+  const { parseIdleTimeout } = await import('../server/src/app.ts');
+  assert.equal(parseIdleTimeout(undefined), 15);
+  assert.equal(parseIdleTimeout(''), 15);
+  assert.equal(parseIdleTimeout('30'), 30);
+  assert.equal(parseIdleTimeout(' 0.5 '), 0.5);
+  assert.equal(parseIdleTimeout('-1'), -1);
+  for (const bad of ['0', '-5', 'abc', 'Infinity']) assert.equal(parseIdleTimeout(bad), 15);
+});

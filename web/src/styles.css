@@ -78,12 +78,13 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-we
 
 /* --- login --- */
 .center { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.card { background: var(--panel); border-radius: 28px; padding: 32px; width: 100%; max-width: 460px; }
+.card { background: var(--panel); border-radius: 28px; padding: 36px 40px; width: 100%; max-width: 560px; }
 .login { display: flex; flex-direction: column; gap: 20px; }
-.login-top { display: flex; align-items: center; gap: 12px; }
-.login-top .brand { flex: 1; min-width: 0; }
 .tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .tools > * { height: 34px; }
+.tools.corner { position: fixed; top: 16px; right: 16px; z-index: 5; }
+.center { position: relative; }
+.hint.danger-strong { color: var(--danger); font-weight: 700; }
 .brand { display: flex; flex-direction: column; gap: 8px; }
 .brand h1.wordmark { font-size: 40px; color: var(--text); }
 .brand.small { flex-direction: row; align-items: center; gap: 10px; }

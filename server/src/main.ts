@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
-import { createApp } from './app.js';
+import { createApp, parseIdleTimeout } from './app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,7 +24,9 @@ export async function startServer(o: StartOptions = {}) {
       ? LOOPBACK
       : [];
 
-  const app = await createApp({ dataDir, webDir, allowedHosts, basicAuth: process.env.NONEKNO_BASIC_AUTH });
+  const app = await createApp({ dataDir, webDir, allowedHosts, basicAuth: process.env.NONEKNO_BASIC_AUTH,
+    idleTimeoutMinutes: parseIdleTimeout(process.env.NONEKNO_IDLE_TIMEOUT),
+  });
   const server = app.listen(port, host);
   await new Promise<void>((resolve, reject) => {
     server.once('listening', resolve);

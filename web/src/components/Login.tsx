@@ -31,15 +31,14 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
 
   return (
     <div className="center">
+      {/* Appearance and language: top-right corner of the window, outside the card. */}
+      <div className="tools corner">
+        <ModeToggle />
+        <LanguagePicker compact />
+      </div>
       <div className="card login">
-        <div className="login-top">
-          <div className="brand">
-            <h1 className="wordmark">{BRAND}</h1>
-          </div>
-          <div className="tools">
-            <ModeToggle />
-            <LanguagePicker compact />
-          </div>
+        <div className="brand">
+          <h1 className="wordmark">{BRAND}</h1>
         </div>
         {error && <p className="error">{error}</p>}
         {profiles === null ? (
@@ -151,7 +150,7 @@ function Create({ onUnlocked, onError, onCancel }: { onUnlocked: (s: Session) =>
         {t('create.password2')}
         <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} disabled={busy} />
       </label>
-      <p className="hint">{t('create.passwordHint')}</p>
+      <p className="hint danger-strong">{t('create.passwordHint')}</p>
       <BackendFields value={backend} onChange={setBackend} disabled={busy} />
       <details>
         <summary>{t('create.existingOther')}</summary>

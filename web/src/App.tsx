@@ -4,6 +4,8 @@ import { Browser } from './components/Browser';
 import { Session } from './lib/session';
 import { initStreaming } from './lib/stream';
 import { errorText, useT, type Key } from './lib/i18n';
+import { serverInfo } from './lib/api';
+import { mediaPlaying, watchIdle } from './lib/idle';
 
 export function App() {
   const t = useT();
@@ -21,6 +23,28 @@ export function App() {
 
   useEffect(() => {
     if (session) session.onExpired = () => logout('app.sessionExpired');
+  }, [session]);
+
+  // Auto-lock after NONEKNO_IDLE_TIMEOUT minutes without activity (-1 = never).
+  useEffect(() => {
+    if (!session) return;
+    let stop: (() => void) | undefined;
+    let live = true;
+    serverInfo().then(
+      ({ idleTimeoutMinutes: m }) => {
+        if (!live || !(m > 0)) return;
+        stop = watchIdle(
+          m * 60_000,
+          () => mediaPlaying() || session.vault.activeUploads > 0,
+          () => logout('app.idleLocked'),
+        );
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+      stop?.();
+    };
   }, [session]);
 
   async function logout(msg?: Key) {

@@ -252,6 +252,8 @@ export class Vault {
   }
 
   pendingSaves = 0;
+  /** Uploads in progress (they keep the session from auto-locking). */
+  activeUploads = 0;
 
   /** Wait until every index change has been written. */
   async flush(): Promise<void> {
@@ -614,6 +616,27 @@ export class Vault {
     const cs = DEFAULT_CHUNK;
     const header = await buildHeader(this.master, fk, cs);
     const n = chunkCount(file.size, cs);
+    this.activeUploads++;
+    try {
+      return await this.uploadInner(file, name, parent, id, key, fk, cs, header, n, onProgress, signal);
+    } finally {
+      this.activeUploads--;
+    }
+  }
+
+  private async uploadInner(
+    file: Blob,
+    name: string,
+    parent: string | null,
+    id: string,
+    key: string,
+    fk: Awaited<ReturnType<typeof newFileKey>>,
+    cs: number,
+    header: Uint8Array,
+    n: number,
+    onProgress?: (p: UploadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<Entry> {
     const { uploadId } = await api.beginUpload(this.mountId);
     onProgress?.({ done: 0, total: file.size });
     try {

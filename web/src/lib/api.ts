@@ -41,6 +41,8 @@ async function toError(r: Response): Promise<ApiError> {
 export interface ServerInfo {
   platform: string;
   localRoots: string[];
+  /** Auto-lock after this many minutes without activity; -1 = never. */
+  idleTimeoutMinutes: number;
 }
 let infoPromise: Promise<ServerInfo> | null = null;
 export const serverInfo = () => (infoPromise ??= call<ServerInfo>('GET', '/api/info'));

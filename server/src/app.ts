@@ -16,6 +16,18 @@ import { MountManager } from './mounts.js';
 import { ProfileError, ProfileStore } from './profiles.js';
 import { UploadError, UploadManager } from './uploads.js';
 
+export const DEFAULT_IDLE_MINUTES = 15;
+
+/** NONEKNO_IDLE_TIMEOUT: minutes (decimals allowed), -1 = no limit; anything else invalid -> default. */
+export function parseIdleTimeout(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_IDLE_MINUTES;
+  const n = Number(raw.trim());
+  if (n === -1) return -1;
+  if (Number.isFinite(n) && n > 0) return n;
+  console.warn(`nonekno: invalid NONEKNO_IDLE_TIMEOUT "${raw}", using ${DEFAULT_IDLE_MINUTES} minutes (-1 disables)`);
+  return DEFAULT_IDLE_MINUTES;
+}
+
 export interface AppOptions {
   dataDir: string;
   webDir?: string;
@@ -23,6 +35,8 @@ export interface AppOptions {
   allowedHosts?: string[];
   /** Optional "user:password" HTTP basic auth for exposed deployments. */
   basicAuth?: string;
+  /** Lock the vault after this many minutes without user activity; -1 = never. Default 15. */
+  idleTimeoutMinutes?: number;
 }
 
 export async function createApp(opts: AppOptions) {
@@ -77,7 +91,7 @@ export async function createApp(opts: AppOptions) {
 
   // Where the server runs, so the UI can suggest valid vault paths.
   api.get('/info', (_req, res) => {
-    res.json({ platform: process.platform, localRoots: allowedRoots() });
+    res.json({ platform: process.platform, localRoots: allowedRoots(), idleTimeoutMinutes: opts.idleTimeoutMinutes ?? DEFAULT_IDLE_MINUTES });
   });
 
   // --- profiles ---------------------------------------------------------------
