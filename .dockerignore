@@ -4,3 +4,8 @@ data
 .git
 test
 *.log
+vaults
+.env
+.env.*
+*.pem
+*.key
