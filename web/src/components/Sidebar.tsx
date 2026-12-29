@@ -4,6 +4,7 @@ import { formatBytes, formatDate } from '../lib/format';
 import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 import { Thumb, formatDuration } from './Thumb';
+import { TagLabel, splitTag } from './TagLabel';
 
 interface Props {
   vault: Vault;
@@ -161,11 +162,11 @@ function Overview({ vault, folder, results, searchTags, onTagClick }: Props) {
             {tags.map((x) => (
               <button
                 key={x.tag}
-                className={'tag' + (active.has(x.tag.toLocaleLowerCase()) ? ' active' : '')}
+                className={'tag' + (splitTag(x.tag) ? ' kv' : '') + (active.has(x.tag.toLocaleLowerCase()) ? ' active' : '')}
                 title={t('search.tagToggle', { tag: x.tag })}
                 onClick={() => onTagClick(x.tag)}
               >
-                {x.tag} <span className="tag-count">{x.count}</span>
+                <TagLabel tag={x.tag} /> <span className="tag-count">{x.count}</span>
               </button>
             ))}
           </div>
@@ -231,9 +232,9 @@ function TagEditor({
       {tags.length > 0 && (
         <div className="tags">
           {tags.map((tag) => (
-            <span key={tag} className="tag">
+            <span key={tag} className={'tag' + (splitTag(tag) ? ' kv' : '')}>
               <button className="tag-text" onClick={() => onTagClick(tag)}>
-                {tag}
+                <TagLabel tag={tag} />
               </button>
               <button className="tag-x" title={t('side.removeTag', { tag })} onClick={() => void onRemove(tag)}>
                 <Icon name="close" size={12} />

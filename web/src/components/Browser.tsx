@@ -6,6 +6,7 @@ import { errorText, useT } from '../lib/i18n';
 import { Icon } from './icons';
 import { Viewer } from './Viewer';
 import { Thumb } from './Thumb';
+import { TagLabel, splitTag } from './TagLabel';
 import { hasTag, isSearch, parseQuery, toggleTag } from '../lib/search';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
@@ -218,7 +219,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         {e.tags.slice(0, max).map((tag) => (
           <button
             key={tag}
-            className={'tag small' + (hasTag(route.q, tag) ? ' active' : '')}
+            className={'tag small' + (splitTag(tag) ? ' kv' : '') + (hasTag(route.q, tag) ? ' active' : '')}
             title={t('search.tagToggle', { tag })}
             onClick={(ev) => {
               ev.stopPropagation();
@@ -226,7 +227,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             }}
             onDoubleClick={(ev) => ev.stopPropagation()}
           >
-            {tag}
+            <TagLabel tag={tag} />
           </button>
         ))}
         {e.tags.length > max && <span className="tag small more">+{e.tags.length - max}</span>}

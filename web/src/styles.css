@@ -316,3 +316,11 @@ button.tag:hover:not(:disabled), .tag.active { background: var(--accent-fill); c
   .settings { grid-template-columns: 1fr; }
   .tabs.vertical { flex-direction: row; flex-wrap: wrap; position: static; }
 }
+
+/* --- prefix:value tags: prefix plain, value as its own pill --- */
+.tag.kv { padding-right: 3px; gap: 5px; }
+.tag.kv.small { padding-right: 2px; display: inline-flex; align-items: center; gap: 4px; }
+.tag-k { opacity: 0.85; }
+.tag-v { background: var(--accent-fill); color: var(--on-accent); border-radius: 999px; padding: 0 7px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.small .tag-v { padding: 0 5px; }
+button.tag.kv:hover:not(:disabled) .tag-v, .tag.kv.active .tag-v { background: var(--on-accent); color: var(--accent-fill); }
