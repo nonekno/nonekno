@@ -1,4 +1,4 @@
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -99,11 +99,12 @@ export class LocalBackend implements Backend {
 
   async put(key: string, body: Readable): Promise<void> {
     const full = this.file(key);
-    await fs.mkdir(path.dirname(full), { recursive: true });
     const tmp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
     try {
-      await pipeline(body, createWriteStream(tmp));
-      await fs.rename(tmp, full);
+      // Open first (retryable), then stream: a failed pipeline would have consumed the body.
+      const fh = await this.inDir(full, () => fs.open(tmp, 'w'));
+      await pipeline(body, fh.createWriteStream());
+      await this.inDir(full, () => fs.rename(tmp, full));
     } catch (e) {
       await fs.rm(tmp, { force: true });
       throw e;
@@ -114,8 +115,7 @@ export class LocalBackend implements Backend {
   createUpload(id: string): Promise<UploadSink> {
     return FileSink.create(path.join(this.root, '.nk-tmp'), id, async (staged, key) => {
       const full = this.file(key);
-      await fs.mkdir(path.dirname(full), { recursive: true });
-      await fs.rename(staged, full);
+      await this.inDir(full, () => fs.rename(staged, full));
     });
   }
 
@@ -129,6 +129,32 @@ export class LocalBackend implements Backend {
   }
 
   async delete(key: string): Promise<void> {
-    await fs.rm(this.file(key), { force: true });
+    const full = this.file(key);
+    await fs.rm(full, { force: true });
+    await this.pruneEmptyDirs(path.dirname(full));
+  }
+
+  /** Remove now-empty folders (e.g. d/ab) up to, never including, the vault folder. */
+  private async pruneEmptyDirs(dir: string): Promise<void> {
+    while (dir !== this.root && isInside(dir, this.root)) {
+      try {
+        await fs.rmdir(dir); // fails unless empty
+      } catch {
+        return;
+      }
+      dir = path.dirname(dir);
+    }
+  }
+
+  /** Run a write into the folder of `full`, creating it; once more if a delete pruned it meanwhile. */
+  private async inDir<T>(full: string, fn: () => Promise<T>): Promise<T> {
+    await fs.mkdir(path.dirname(full), { recursive: true });
+    try {
+      return await fn();
+    } catch (e: any) {
+      if (e?.code !== 'ENOENT') throw e;
+      await fs.mkdir(path.dirname(full), { recursive: true });
+      return fn();
+    }
   }
 }

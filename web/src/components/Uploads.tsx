@@ -88,18 +88,30 @@ export function useUploads(vault: Vault) {
   };
 }
 
+const HIDE_AFTER_MS = 4000;
+
 export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads> }) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
+  const [hover, setHover] = useState(false);
   const { jobs } = uploads;
-  if (!jobs.length) return null;
   const totalBytes = jobs.reduce((n, j) => n + j.file.size, 0);
   const doneBytes = jobs.reduce((n, j) => n + (j.status === 'done' ? j.file.size : j.done), 0);
   const remaining = jobs.filter((j) => j.status === 'queued' || j.status === 'uploading').length;
   const failed = jobs.filter((j) => j.status === 'error').length;
 
+  // Everything uploaded without errors: the panel goes away by itself (not while hovered).
+  // With errors it stays, so they can be read and retried.
+  const finishedOk = jobs.length > 0 && remaining === 0 && failed === 0;
+  useEffect(() => {
+    if (!finishedOk || hover) return;
+    const timer = setTimeout(() => uploads.clearFinished(), HIDE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [finishedOk, hover, jobs.length]);
+
+  if (!jobs.length) return null;
   return (
-    <div className="uploads">
+    <div className="uploads" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <div className="uploads-head" onClick={() => setCollapsed(!collapsed)}>
         <Icon name="upload" size={16} />
         <strong>{remaining ? t('up.working', { n: remaining }) : failed ? t('up.errors', { n: failed }) : t('up.allDone')}</strong>

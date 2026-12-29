@@ -69,6 +69,21 @@ test('staged upload with rewind and commit', { skip }, async () => {
   await b.delete('d/ef/big');
 });
 
+test('deleting the last file removes empty folders; writes recreate them', { skip }, async () => {
+  await b.put('d/zz/a', Readable.from([Buffer.from('a')]));
+  await b.put('d/zz/b', Readable.from([Buffer.from('b')]));
+  const exists = (p: string) => (b as any).op((c: any) => c.stat(p)).then(() => true, () => false);
+  const dir = (b as any).path('d/zz');
+  await b.delete('d/zz/a');
+  assert.equal(await exists(dir), true);
+  await b.delete('d/zz/b');
+  assert.equal(await exists(dir), false);
+  assert.equal(await exists((b as any).path()), true, 'vault folder kept');
+  await b.put('d/zz/c', Readable.from([Buffer.from('c')]));
+  assert.equal((await b.stat('d/zz/c'))?.size, 1);
+  await b.delete('d/zz/c');
+});
+
 test('wrong password and missing share give clear errors', { skip }, async () => {
   await assert.rejects(createBackend({ type: 'smb', address: base, username, password: 'wrong' }), (e: any) => e.code === 'smbAuth');
   const host = base.replace(/\/[^/]+$/, '');

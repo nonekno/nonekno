@@ -274,9 +274,9 @@ export class SmbBackend implements Backend {
   async put(key: string, body: Readable): Promise<void> {
     assertValidKey(key);
     const target = this.path(key);
-    await this.mkdirs(this.parentOf(target));
+    const dir = this.parentOf(target);
     const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-    const handle = await this.op((c) => c.openStorage(tmp, { write: true, create: true, truncate: true }));
+    const handle = await this.inDir(dir, () => this.op((c) => c.openStorage(tmp, { write: true, create: true, truncate: true })));
     try {
       await this.writeStream(handle, 0, body);
     } catch (e) {
@@ -285,7 +285,7 @@ export class SmbBackend implements Backend {
       throw e;
     }
     await handle.close();
-    await this.swapIn(tmp, target);
+    await this.inDir(dir, () => this.swapIn(tmp, target));
   }
 
   async stat(key: string): Promise<{ size: number } | null> {
@@ -301,10 +301,43 @@ export class SmbBackend implements Backend {
 
   async delete(key: string): Promise<void> {
     assertValidKey(key);
+    const target = this.path(key);
     try {
-      await this.op((c) => c.rm(this.path(key)));
+      await this.op((c) => c.rm(target));
     } catch (e) {
       if (!isCode(e, 'ENOENT', 'ENOTDIR')) throw e;
+    }
+    await this.pruneEmptyDirs(this.parentOf(target));
+  }
+
+  /** Remove now-empty folders (e.g. d/ab) up to, never including, the vault folder. */
+  private async pruneEmptyDirs(dir: string): Promise<void> {
+    const root = this.path();
+    while (dir.length > root.length && dir.startsWith(root + '/')) {
+      try {
+        await this.op((c) => c.rmdir(dir)); // fails unless empty
+      } catch {
+        return;
+      }
+      this.forgetDirs(dir);
+      dir = this.parentOf(dir);
+    }
+  }
+
+  private forgetDirs(dir: string): void {
+    for (const d of this.dirs) if (d === dir || d.startsWith(dir + '/')) this.dirs.delete(d);
+  }
+
+  /** Write into `dir`, creating it; once more if a delete pruned it meanwhile. */
+  private async inDir<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+    await this.mkdirs(dir);
+    try {
+      return await fn();
+    } catch (e) {
+      if (!isCode(e, 'ENOENT', 'ENOTDIR')) throw e;
+      this.forgetDirs(dir);
+      await this.mkdirs(dir);
+      return fn();
     }
   }
 
@@ -336,8 +369,7 @@ export class SmbBackend implements Backend {
         await handle?.close().catch(() => {});
         handle = null;
         const target = self.path(key);
-        await self.mkdirs(self.parentOf(target));
-        await self.swapIn(file, target);
+        await self.inDir(self.parentOf(target), () => self.swapIn(file, target));
       },
       async abort() {
         await handle?.close().catch(() => {});
