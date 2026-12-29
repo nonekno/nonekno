@@ -5,6 +5,7 @@ import { errorText, t as tr, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 import { BackendFields } from './BackendFields';
 import { LanguagePicker } from './LanguagePicker';
+import { ModeToggle } from './Appearance';
 
 export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
   const t = useT();
@@ -38,6 +39,7 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
             <p className="muted">{t('app.tagline')}</p>
           </div>
           <div className="spacer" />
+          <ModeToggle />
           <LanguagePicker compact />
         </div>
         {error && <p className="error">{error}</p>}

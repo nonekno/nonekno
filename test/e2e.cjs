@@ -132,6 +132,19 @@ async function main() {
     await $wait(() => document.querySelectorAll('.tile').length === 2 && !document.querySelector('.crumbs .tag.active'));
   `);
 
+  log('theme: default Ember colors, light/dark toggle');
+  await js(`
+    const root = document.documentElement;
+    const m0 = root.dataset.mode;
+    if (getComputedStyle(root).getPropertyValue('--accent-fill').trim() !== '#f4721e') throw new Error('default accent');
+    document.querySelector('.topbar button[title*="light"]').click();
+    await $wait(() => root.dataset.mode && root.dataset.mode !== m0);
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (bg !== (root.dataset.mode === 'dark' ? '#141414' : '#e9d9ca')) throw new Error('bg ' + bg);
+    document.querySelector('.topbar button[title*="light"]').click();
+    await $wait(() => root.dataset.mode === m0);
+  `);
+
   log('open text in viewer');
   await js(`
     const tile = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));

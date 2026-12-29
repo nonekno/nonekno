@@ -28,6 +28,8 @@ const P: Record<string, string> = {
   plus: 'M12 5v14M5 12h14',
   tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01',
   sidebar: 'M4 4h16v16H4zM15 4v16',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof P | Kind; size?: number }) {

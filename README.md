@@ -6,6 +6,7 @@ Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (t
 - W magazynie nie widać nazw plików ani struktury folderów, tylko losowe identyfikatory.
 - Otwarte pliki są deszyfrowane strumieniowo przez Service Worker: wideo i audio można przewijać, a plik wielogigabajtowy nie trafia w całości do pamięci.
 - Pliki i foldery można opisywać tagami (też zaszyfrowanymi) i przeglądać sejf według tagu.
+- Motywy oparte na 4 kolorach (domyślny: `#e9d9ca`, `#4d6080`, `#f4721e`, `#141414`), kilka gotowych i motyw własny. Tryb jasny, ciemny albo systemowy.
 - Interfejs po angielsku (domyślnie) i po polsku. Języki dodaje się w `web/src/lib/i18n.ts`.
 - Profil (konto) ma hasło i dokładnie jeden sejf. Wszystkie klucze są tylko w pamięci, więc zamknięcie okna oznacza wylogowanie.
 
@@ -31,6 +32,17 @@ docker compose up -d --build
 - `/data` przechowuje profile (ich konfiguracja jest zaszyfrowana), a `/vaults` jest miejscem na sejfy. W kontenerze ścieżką sejfu jest np. `/vaults/moj-sejf`.
 - Przeglądarka udostępnia WebCrypto i Service Workery tylko na **HTTPS** albo na `localhost`. Przy dostępie z sieci trzeba więc postawić przed kontenerem reverse proxy z TLS, np. Caddy: `caddy reverse-proxy --from sejf.example.com --to localhost:8787`.
 - Przy wystawieniu do internetu warto ustawić `NONEKNO_BASIC_AUTH=user:długie-hasło`. Taka dodatkowa bramka chroni listę profili przed atakiem słownikowym offline na zaszyfrowane konfiguracje.
+
+### Gotowy obraz z GitHuba
+
+Workflow `.github/workflows/docker.yml` przy każdym pushu na `main` i przy tagu `v*` uruchamia testy, a potem buduje obraz dla `linux/amd64` i `linux/arm64` (pasuje do NAS-ów x86 i ARM, np. QNAP) i publikuje go w GitHub Container Registry:
+
+```sh
+docker pull ghcr.io/<właściciel>/<repo>:main      # najnowszy z main
+docker pull ghcr.io/<właściciel>/<repo>:latest    # ostatni tag v*
+```
+
+Nowe pakiety GHCR są domyślnie prywatne. Żeby pobierać obraz bez logowania, zmień widoczność pakietu w ustawieniach na GitHubie (Packages → Package settings).
 
 ### Tryb deweloperski
 

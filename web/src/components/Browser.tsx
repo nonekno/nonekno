@@ -7,6 +7,7 @@ import { Viewer } from './Viewer';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
+import { ModeToggle } from './Appearance';
 import { UploadPanel, useUploads, type PendingFile } from './Uploads';
 import { formatBytes, formatDate } from '../lib/format';
 
@@ -196,6 +197,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         <span className="muted small-text">
           {t('top.files', { n: stats.files })} · {t('top.folders', { n: stats.folders })} · {formatBytes(stats.bytes)}
         </span>
+        <ModeToggle />
         <button className="icon-btn" title={t('top.refresh')} onClick={() => run(() => vault.reload())}>
           <Icon name="refresh" />
         </button>

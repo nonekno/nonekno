@@ -4,14 +4,14 @@ import type { BackendConfig } from '../lib/api';
 import { errorText, locale, useT, type Key } from '../lib/i18n';
 import { Modal } from './Dialogs';
 import { BackendFields } from './BackendFields';
-import { LanguagePicker } from './LanguagePicker';
+import { AppearanceSettings } from './Appearance';
 
-type Tab = 'info' | 'password' | 'location' | 'language' | 'delete';
+type Tab = 'info' | 'appearance' | 'password' | 'location' | 'delete';
 const TABS: [Tab, Key][] = [
   ['info', 'set.tabInfo'],
+  ['appearance', 'set.tabAppearance'],
   ['password', 'set.tabPassword'],
   ['location', 'set.tabLocation'],
-  ['language', 'set.tabLanguage'],
   ['delete', 'set.tabDelete'],
 ];
 
@@ -48,15 +48,7 @@ export function Settings({
           }}
         />
       )}
-      {tab === 'language' && (
-        <div className="stack">
-          <label>
-            {t('app.language')}
-            <LanguagePicker />
-          </label>
-          <p className="hint">{t('set.languageHint')}</p>
-        </div>
-      )}
+      {tab === 'appearance' && <AppearanceSettings />}
       {tab === 'delete' && <Delete session={session} onDeleted={onDeleted} />}
     </Modal>
   );
