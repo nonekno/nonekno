@@ -6,6 +6,7 @@ import { errorText, useT } from '../lib/i18n';
 import { Icon } from './icons';
 import { Viewer } from './Viewer';
 import { Thumb } from './Thumb';
+import { hasTag, isSearch, parseQuery, toggleTag } from '../lib/search';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
@@ -43,15 +44,18 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const dirInput = useRef<HTMLInputElement>(null);
   const uploads = useUploads(vault);
 
-  // The URL can name a folder or tag that is gone (deleted, other profile): fall back.
+  // The URL can name a folder that is gone (deleted, other profile): fall back.
   const folder = route.folder && vault.get(route.folder)?.type === 'folder' ? route.folder : null;
-  const tagFilter = route.tag ? (vault.allTags().find((x) => x.tag.toLocaleLowerCase() === route.tag!.toLocaleLowerCase())?.tag ?? null) : null;
+  // Search phrase "[tag1] [tag2] words" (see lib/search.ts); searches the whole vault.
+  const query = parseQuery(route.q);
+  const searching = isSearch(query);
+  const searchRef = useRef<HTMLInputElement>(null);
 
-  const items = tagFilter ? vault.byTag(tagFilter) : vault.children(folder);
+  const items = searching ? vault.search(query) : vault.children(folder);
   const crumbs = vault.pathOf(folder);
   const files = items.filter((e) => e.type === 'file');
   const stats = vault.stats();
-  // Drops and new folders go to the current folder (also while a tag is shown).
+  // Drops and new folders go to the current folder (also while search results are shown).
   const target = folder;
 
   useEffect(() => localStorage.setItem('nk-view', view), [view]);
@@ -71,28 +75,35 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   }, []);
   useEffect(() => {
     // Keep the URL canonical when the route fell back (no new history entry).
-    const want = routeHash({ folder, tag: tagFilter });
+    const want = routeHash({ folder, q: route.q });
     if (location.hash !== want) history.replaceState(history.state, '', want || location.pathname + location.search);
-  }, [folder, tagFilter]);
+  }, [folder, route.q]);
 
-  function navigate(next: Route) {
+  /** `replace`: update the URL without a new history entry (typing in the search box). */
+  function navigate(next: Route, replace = false) {
     const h = routeHash(next);
-    if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
+    if (location.hash !== h) {
+      const url = h || location.pathname + location.search;
+      if (replace) history.replaceState(history.state, '', url);
+      else history.pushState(null, '', url);
+    }
     setRoute(next);
     setSelected(new Set());
     setAnchor(null);
   }
 
   function go(id: string | null) {
-    navigate({ folder: id, tag: null });
+    navigate({ folder: id, q: '' });
   }
 
-  function showTag(tag: string) {
-    navigate({ folder, tag });
-    setShowPanel(true);
+  /** Clicking a tag anywhere adds "[tag]" at the start of the search phrase, or removes it. */
+  function clickTag(tag: string) {
+    navigate({ folder, q: toggleTag(route.q, tag) });
   }
 
-  const clearTag = () => navigate({ folder, tag: null });
+  // Starting or clearing a search is a history step; refining it while typing is not.
+  const setSearch = (q: string) => navigate({ folder, q }, route.q.trim() !== '' && q.trim() !== '');
+  const clearSearch = () => navigate({ folder, q: '' });
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -143,11 +154,16 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   function onKey(ev: KeyboardEvent) {
     if (dialog || viewing) return;
     if ((ev.target as HTMLElement).tagName === 'INPUT') return;
+    if (ev.key === '/' || (ev.key === 'k' && (ev.ctrlKey || ev.metaKey))) {
+      ev.preventDefault();
+      searchRef.current?.focus();
+      return;
+    }
     const sel = [...selected];
     if (ev.key === 'Delete' && sel.length) setDialog({ k: 'delete', ids: sel });
     else if (ev.key === 'F2' && sel.length === 1) setDialog({ k: 'rename', entry: vault.get(sel[0])! });
     else if (ev.key === 'Enter' && sel.length === 1) open(vault.get(sel[0])!);
-    else if (ev.key === 'Backspace' && tagFilter) clearTag();
+    else if (ev.key === 'Backspace' && searching) clearSearch();
     else if (ev.key === 'Backspace' && folder) go(vault.get(folder)?.parent ?? null);
     else if (ev.key === 'a' && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
@@ -200,9 +216,18 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     e.tags?.length ? (
       <span className="tags inline">
         {e.tags.slice(0, max).map((tag) => (
-          <span key={tag} className="tag small">
+          <button
+            key={tag}
+            className={'tag small' + (hasTag(route.q, tag) ? ' active' : '')}
+            title={t('search.tagToggle', { tag })}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              clickTag(tag);
+            }}
+            onDoubleClick={(ev) => ev.stopPropagation()}
+          >
             {tag}
-          </span>
+          </button>
         ))}
         {e.tags.length > max && <span className="tag small more">+{e.tags.length - max}</span>}
       </span>
@@ -214,6 +239,30 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         <div className="brand small">
           <strong className="wordmark">{BRAND}</strong>
           <span className="profile-chip">{session.profile.name}</span>
+        </div>
+        <div className={'search' + (route.q ? ' on' : '')}>
+          <Icon name="search" size={16} />
+          <input
+            ref={searchRef}
+            value={route.q}
+            placeholder={t('search.placeholder')}
+            aria-label={t('search.label')}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') {
+                clearSearch();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          {route.q && (
+            <button className="icon-btn" title={t('search.clear')} onClick={clearSearch}>
+              <Icon name="close" size={14} />
+            </button>
+          )}
         </div>
         <div className="spacer" />
         <span className="muted small-text">
@@ -256,16 +305,11 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
               </button>
             </span>
           ))}
-          {tagFilter && (
+          {searching && (
             <span className="crumb-wrap">
               <Icon name="right" size={14} />
-              <span className="tag active">
-                <span className="tag-text">
-                  <Icon name="tag" size={13} /> {tagFilter}
-                </span>
-                <button className="tag-x" title={t('nav.clearTag')} onClick={clearTag}>
-                  <Icon name="close" size={12} />
-                </button>
+              <span className="results-crumb">
+                <Icon name="search" size={14} /> {t('search.results', { n: items.length })}
               </span>
             </span>
           )}
@@ -313,9 +357,9 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         >
           {items.length === 0 ? (
             <div className="empty">
-              <Icon name={tagFilter ? 'tag' : 'upload'} size={40} />
-              {tagFilter ? (
-                <p>{t('browser.emptyTag', { tag: tagFilter })}</p>
+              <Icon name={searching ? 'search' : 'upload'} size={40} />
+              {searching ? (
+                <p>{t('search.none')}</p>
               ) : (
                 <>
                   <p>{t('browser.empty')}</p>
@@ -339,6 +383,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                   <Thumb vault={vault} entry={e} size={42} className="tile-icon" />
                   <div className="tile-name">{e.name}</div>
                   <div className="tile-meta muted">
+                    {searching && <>{e.parent ? vault.get(e.parent)?.name : t('nav.vault')} · </>}
                     {e.type === 'folder' ? t('browser.items', { n: vault.children(e.id).length }) : formatBytes(e.size ?? 0)}
                   </div>
                   {tagChips(e, 2)}
@@ -384,14 +429,15 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             vault={vault}
             entries={sel}
             folder={folder}
-            tagFilter={tagFilter}
+            results={searching ? items : null}
+            searchTags={query.tags}
             onClose={() => setSelected(new Set())}
             onOpen={open}
             onDownload={download}
             onRename={(e) => setDialog({ k: 'rename', entry: e })}
             onMove={(ids) => setDialog({ k: 'move', ids })}
             onDelete={(ids) => setDialog({ k: 'delete', ids })}
-            onTagClick={showTag}
+            onTagClick={clickTag}
           />
         )}
       </div>
@@ -538,21 +584,23 @@ async function filesFromDrop(dt: DataTransfer): Promise<PendingFile[]> {
 
 interface Route {
   folder: string | null;
-  tag: string | null;
+  /** Search phrase, '' when not searching. */
+  q: string;
 }
 
-/** #/f/<folderId>, #/t/<tag>, #/f/<folderId>/t/<tag>; root = no hash. */
+/** #/f/<folderId>, #/q/<phrase>, #/f/<folderId>/q/<phrase>; root = no hash. (#/t/<tag> from older links = "[tag]".) */
 function readRoute(): Route {
-  const m = /^#\/(?:f\/([A-Za-z0-9_-]+)\/?)?(?:t\/(.+))?$/.exec(location.hash);
-  if (!m) return { folder: null, tag: null };
-  let tag: string | null = null;
+  const m = /^#\/(?:f\/([A-Za-z0-9_-]+)\/?)?(?:(q|t)\/(.*))?$/.exec(location.hash);
+  if (!m) return { folder: null, q: '' };
+  let q = '';
   try {
-    tag = m[2] ? decodeURIComponent(m[2]) : null;
+    q = m[3] ? decodeURIComponent(m[3]) : '';
   } catch {}
-  return { folder: m[1] ?? null, tag };
+  if (m[2] === 't' && q) q = `[${q}]`;
+  return { folder: m[1] ?? null, q };
 }
 
 function routeHash(r: Route): string {
-  const parts = [r.folder ? `f/${r.folder}` : '', r.tag ? `t/${encodeURIComponent(r.tag)}` : ''].filter(Boolean);
+  const parts = [r.folder ? `f/${r.folder}` : '', r.q ? `q/${encodeURIComponent(r.q)}` : ''].filter(Boolean);
   return parts.length ? '#/' + parts.join('/') : '';
 }

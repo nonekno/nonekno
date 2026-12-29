@@ -2,6 +2,7 @@ import type { Kind } from '../lib/vault';
 
 const P: Record<string, string> = {
   play: 'M7 5l12 7-12 7z',
+  search: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM20 20l-4.8-4.8',
   pause: 'M8 5v14M16 5v14',
   volume: 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
   mute: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5M22 9.5l-5 5',

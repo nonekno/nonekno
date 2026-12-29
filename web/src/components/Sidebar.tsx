@@ -9,7 +9,10 @@ interface Props {
   vault: Vault;
   entries: Entry[];
   folder: string | null;
-  tagFilter: string | null;
+  /** Search results, or null when not searching. */
+  results: Entry[] | null;
+  /** [tags] in the current search phrase. */
+  searchTags: string[];
   onClose: () => void;
   onOpen: (e: Entry) => void;
   onDownload: (e: Entry) => void;
@@ -127,22 +130,23 @@ export function Sidebar(p: Props) {
 }
 
 /** Shown when nothing is selected: the current folder and all tags in the vault. */
-function Overview({ vault, folder, tagFilter, onTagClick }: Props) {
+function Overview({ vault, folder, results, searchTags, onTagClick }: Props) {
   const t = useT();
   const current = folder ? vault.get(folder) : null;
-  const items = tagFilter ? vault.byTag(tagFilter) : vault.children(folder);
+  const items = results ?? vault.children(folder);
+  const active = new Set(searchTags.map((x) => x.toLocaleLowerCase()));
   const bytes = items.reduce((n, e) => n + (e.type === 'file' ? (e.size ?? 0) : 0), 0);
   const tags = vault.allTags();
 
   return (
     <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
       <div className="sidebar-head">
-        <span className="muted">{tagFilter ? t('nav.tag', { tag: tagFilter }) : t('side.thisFolder')}</span>
+        <span className="muted">{results ? t('search.label') : t('side.thisFolder')}</span>
       </div>
       <div className="sidebar-icon k-folder">
-        <Icon name={tagFilter ? 'tag' : 'folder'} size={56} />
+        <Icon name={results ? 'search' : 'folder'} size={56} />
       </div>
-      <div className="sidebar-name">{tagFilter ? `#${tagFilter}` : (current?.name ?? t('nav.vault'))}</div>
+      <div className="sidebar-name">{results ? t('search.results', { n: results.length }) : (current?.name ?? t('nav.vault'))}</div>
       <dl className="info">
         <dt>{t('side.contents')}</dt>
         <dd>{t('browser.items', { n: items.length })}</dd>
@@ -151,12 +155,14 @@ function Overview({ vault, folder, tagFilter, onTagClick }: Props) {
       </dl>
       <div className="stack-sm">
         <div className="sidebar-label">{t('side.allTags')}</div>
+        <p className="hint">{t('search.tagsHint')}</p>
         {tags.length ? (
           <div className="tags">
             {tags.map((x) => (
               <button
                 key={x.tag}
-                className={'tag' + (tagFilter?.toLocaleLowerCase() === x.tag.toLocaleLowerCase() ? ' active' : '')}
+                className={'tag' + (active.has(x.tag.toLocaleLowerCase()) ? ' active' : '')}
+                title={t('search.tagToggle', { tag: x.tag })}
                 onClick={() => onTagClick(x.tag)}
               >
                 {x.tag} <span className="tag-count">{x.count}</span>

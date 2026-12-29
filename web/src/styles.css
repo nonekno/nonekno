@@ -291,3 +291,13 @@ button.tag:hover:not(:disabled), .tag.active { background: var(--accent-fill); c
 .ctl-time { font-size: 13px; font-weight: 600; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .vol { width: 90px; padding: 0; background: none; accent-color: var(--accent-fill); height: 20px; }
 .vol:hover, .vol:focus { background: none; box-shadow: none; }
+
+/* --- search --- */
+.search { flex: 0 1 440px; min-width: 160px; display: flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 12px; padding: 0 6px 0 12px; margin-left: 16px; color: var(--muted); transition: box-shadow 0.12s; }
+.search:focus-within { box-shadow: 0 0 0 2px var(--accent); color: var(--text); }
+.search.on { color: var(--accent); }
+.search input { background: none; padding: 9px 4px; box-shadow: none !important; color: var(--text); }
+.search input:hover, .search input:focus { background: none; }
+.search .icon-btn { padding: 4px; }
+.results-crumb { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-weight: 700; color: var(--accent); }
+.tile .tags.inline button.tag.small { cursor: pointer; }

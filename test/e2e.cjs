@@ -151,14 +151,29 @@ async function main() {
     input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     // same tag, different case -> one tag, original spelling reused
     await $wait(() => [...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.trim() === 'Ważne'));
+    // Clicking a tag puts "[tag]" at the start of the search phrase; clicking it again removes it.
+    const search = document.querySelector('.search input');
     [...document.querySelectorAll('.sidebar .tag-text')].find(b => b.textContent.includes('Ważne')).click();
-    await $wait(() => document.querySelector('.crumbs .tag.active') && document.querySelectorAll('.tile').length === 2);
+    await $wait(() => search.value === '[Ważne]' && document.querySelectorAll('.tile').length === 2 && location.hash.includes('/q/'));
     tile('zdjęcie').click();
     await $wait(() => document.querySelector('.sidebar-name')?.textContent.includes('zdjęcie') && document.querySelector('.sidebar .tag-x'));
     document.querySelector('.sidebar .tag-x').click();
     await $wait(() => document.querySelectorAll('.tile').length === 1);
-    document.querySelector('.crumbs .tag.active .tag-x').click();
-    await $wait(() => document.querySelectorAll('.tile').length === 2 && !document.querySelector('.crumbs .tag.active'));
+    // Chip on a tile: [praca] goes first; tags are OR-ed, words in the phrase must match the name.
+    [...tile('notatka.txt').querySelectorAll('.tag')].find(b => b.textContent === 'praca').click();
+    await $wait(() => search.value === '[praca] [Ważne]' && document.querySelectorAll('.tile').length === 1);
+    $set(search, '[praca] [Ważne] zdj');
+    await $wait(() => document.querySelectorAll('.tile').length === 0 && document.querySelector('.empty'));
+    $set(search, '[praca] [Ważne] NOTAT');
+    await $wait(() => document.querySelectorAll('.tile').length === 1);
+    $set(search, 'zdj');
+    await $wait(() => document.querySelectorAll('.tile').length === 1 && tile('zdjęcie'));
+    $set(search, '[praca] [Ważne]');
+    await $wait(() => document.querySelectorAll('.tile').length === 1);
+    [...tile('notatka.txt').querySelectorAll('.tag')].find(b => b.textContent === 'praca').click();
+    await $wait(() => search.value === '[Ważne]');
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await $wait(() => search.value === '' && document.querySelectorAll('.tile').length === 2 && !location.hash.includes('/q/'));
   `);
 
   log('theme: default Ember colors, light/dark toggle');

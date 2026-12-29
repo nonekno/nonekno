@@ -34,6 +34,7 @@ import {
   utf8,
 } from './crypto';
 import { streamUrl } from './stream';
+import { type Query, matches } from './search';
 import { type Picture, imageThumb, mediaDuration, videoPreviews } from './media';
 import { I18nError } from './i18n';
 
@@ -449,11 +450,10 @@ export class Vault {
     return [...m.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   }
 
-  /** All entries (anywhere in the vault) carrying a tag, case-insensitive. */
-  byTag(tag: string): Entry[] {
-    const k = tag.toLocaleLowerCase();
+  /** Search the whole vault (see search.ts): folders first, then by name. */
+  search(q: Query): Entry[] {
     return Object.values(this.doc.entries)
-      .filter((e) => e.tags?.some((t) => t.toLocaleLowerCase() === k))
+      .filter((e) => matches(q, e.name, e.tags))
       .sort((a, b) => (a.type !== b.type ? (a.type === 'folder' ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true })));
   }
 
