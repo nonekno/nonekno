@@ -165,7 +165,7 @@ async function main() {
   await js(`
     const root = document.documentElement;
     const m0 = root.dataset.mode;
-    if (getComputedStyle(root).getPropertyValue('--accent-fill').trim() !== '#f4721e') throw new Error('default accent');
+    if (getComputedStyle(root).getPropertyValue('--accent-fill').trim() !== '#c2081d') throw new Error('default accent');
     document.querySelector('.topbar button[title*="light"]').click();
     await $wait(() => root.dataset.mode && root.dataset.mode !== m0);
     const bg = getComputedStyle(root).getPropertyValue('--bg').trim();

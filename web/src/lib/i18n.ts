@@ -10,7 +10,6 @@ type Dict = Record<string, string | Plural>;
 
 const en = {
   // app
-  'app.tagline': 'An encrypted vault for your files',
   'app.starting': 'Starting…',
   'app.cannotStart': 'Cannot start',
   'app.insecure': 'The app needs a secure connection (HTTPS or localhost) — without it the browser does not provide cryptography.',
@@ -252,7 +251,6 @@ const en = {
 export type Key = keyof typeof en;
 
 const pl: Record<Key, string | Plural> = {
-  'app.tagline': 'Zaszyfrowany sejf na Twoje pliki',
   'app.starting': 'Uruchamianie…',
   'app.cannotStart': 'Nie można uruchomić',
   'app.insecure': 'Aplikacja wymaga bezpiecznego połączenia (HTTPS lub localhost) — bez niego przeglądarka nie udostępnia kryptografii.',

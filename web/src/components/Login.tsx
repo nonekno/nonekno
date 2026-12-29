@@ -35,7 +35,6 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
         <div className="login-top">
           <div className="brand">
             <h1 className="wordmark">{BRAND}</h1>
-            <p className="tagline">{t('app.tagline')}</p>
           </div>
           <div className="tools">
             <ModeToggle />

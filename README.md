@@ -6,7 +6,7 @@ Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (t
 - W magazynie nie widać nazw plików ani struktury folderów, tylko losowe identyfikatory.
 - Otwarte pliki są deszyfrowane strumieniowo przez Service Worker: wideo i audio można przewijać, a plik wielogigabajtowy nie trafia w całości do pamięci.
 - Pliki i foldery można opisywać tagami (też zaszyfrowanymi) i przeglądać sejf według tagu.
-- Motywy oparte na 4 kolorach (domyślny: `#e9d9ca`, `#4d6080`, `#f4721e`, `#141414`), kilka gotowych i motyw własny. Tryb jasny, ciemny albo systemowy.
+- Motywy oparte na 4 kolorach (domyślny: `#e9d9ca`, `#4d6080`, `#c2081d`, `#141414`), kilka gotowych i motyw własny. Tryb jasny, ciemny albo systemowy.
 - Interfejs po angielsku (domyślnie) i po polsku. Języki dodaje się w `web/src/lib/i18n.ts`.
 - Profil (konto) ma hasło i dokładnie jeden sejf. Wszystkie klucze są tylko w pamięci, więc zamknięcie okna oznacza wylogowanie.
 

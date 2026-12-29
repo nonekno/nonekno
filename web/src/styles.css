@@ -80,13 +80,12 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; font-we
 .center { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .card { background: var(--panel); border-radius: 28px; padding: 32px; width: 100%; max-width: 460px; }
 .login { display: flex; flex-direction: column; gap: 20px; }
-.login-top { display: flex; align-items: flex-start; gap: 12px; }
+.login-top { display: flex; align-items: center; gap: 12px; }
 .login-top .brand { flex: 1; min-width: 0; }
 .tools { display: flex; align-items: center; gap: 6px; flex: none; }
 .tools > * { height: 34px; }
 .brand { display: flex; flex-direction: column; gap: 8px; }
 .brand h1.wordmark { font-size: 40px; color: var(--text); }
-.tagline { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; }
 .brand.small { flex-direction: row; align-items: center; gap: 10px; }
 .brand.small .wordmark { font-size: 20px; color: var(--text); }
 .profile-chip { background: var(--mid-fill); color: var(--on-mid); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

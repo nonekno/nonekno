@@ -23,7 +23,7 @@ export interface ThemePreset {
 }
 
 export const PRESETS: ThemePreset[] = [
-  { id: 'ember', name: 'Ember', colors: { light: '#e9d9ca', mid: '#4d6080', accent: '#f4721e', dark: '#141414' } },
+  { id: 'ember', name: 'Ember', colors: { light: '#e9d9ca', mid: '#4d6080', accent: '#c2081d', dark: '#141414' } },
   { id: 'emerald', name: 'Emerald', colors: { light: '#e6e8ec', mid: '#8b93a3', accent: '#10b981', dark: '#0f1115' } },
   { id: 'ocean', name: 'Ocean', colors: { light: '#dde8f0', mid: '#5b7083', accent: '#2f80ed', dark: '#0d1b2a' } },
   { id: 'plum', name: 'Plum', colors: { light: '#efe3ef', mid: '#7a6585', accent: '#c2389e', dark: '#1a1220' } },
