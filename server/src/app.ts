@@ -121,7 +121,7 @@ export async function createApp(opts: AppOptions) {
   const m = express.Router({ mergeParams: true });
   const backendOf = (req: Request): Backend => {
     const b = mounts.get((req.params as Record<string, string>).mount);
-    if (!b) throw new HttpError(410, 'Sesja wygasła — zaloguj się ponownie');
+    if (!b) throw new HttpError(410, 'Session expired — please sign in again', 'sessionExpired');
     return b;
   };
   const keyOf = (req: Request): string => {
@@ -187,7 +187,7 @@ export async function createApp(opts: AppOptions) {
   app.use('/api', api);
 
   // Decrypted streams are produced by the service worker; reaching the server means it is not active.
-  app.use('/__nk', (_req, res) => res.status(410).send('Odśwież stronę i zaloguj się ponownie.'));
+  app.use('/__nk', (_req, res) => res.status(410).send('Reload the page and sign in again.'));
 
   // --- static web app --------------------------------------------------------------
   if (opts.webDir && fs.existsSync(opts.webDir)) {
@@ -224,7 +224,8 @@ export async function createApp(opts: AppOptions) {
     if (status === 416 && err instanceof RangeNotSatisfiableError) res.setHeader('Content-Range', `bytes */${err.size}`);
     if (status >= 500) console.error(err);
     if (res.headersSent) return res.destroy();
-    res.status(status).json({ error: status >= 500 ? 'Błąd serwera' : String(err?.message ?? err) });
+    if (status >= 500) return res.status(status).json({ error: 'Server error', code: 'server' });
+    res.status(status).json({ error: String(err?.message ?? err), code: err?.code, params: err?.params });
   });
 
   return app;
@@ -247,7 +248,11 @@ const CSP = [
 ].join('; ');
 
 class HttpError extends Error {
-  constructor(public status: number, msg: string) {
+  constructor(
+    public status: number,
+    msg: string,
+    public code?: string,
+  ) {
     super(msg);
   }
 }

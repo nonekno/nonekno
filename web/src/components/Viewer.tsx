@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { type Entry, type Vault, kindOf } from '../lib/vault';
 import { formatBytes } from '../lib/format';
 import { Icon } from './icons';
+import { errorText, useT } from '../lib/i18n';
 
 export function Viewer({
   vault,
@@ -18,6 +19,7 @@ export function Viewer({
   onClose: () => void;
   onDownload: (e: Entry) => void;
 }) {
+  const t = useT();
   const idx = siblings.findIndex((s) => s.id === entry.id);
   const prev = idx > 0 ? siblings[idx - 1] : null;
   const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
@@ -47,21 +49,21 @@ export function Viewer({
         </span>
         <div className="spacer" />
         <button onClick={() => onDownload(entry)}>
-          <Icon name="download" /> Pobierz
+          <Icon name="download" /> {t('viewer.download')}
         </button>
-        <button className="icon-btn" onClick={onClose} title="Zamknij (Esc)">
+        <button className="icon-btn" onClick={onClose} title={t('viewer.close')}>
           <Icon name="close" />
         </button>
       </div>
       <div className="viewer-body" onClick={(e) => e.stopPropagation()}>
         {prev && (
-          <button className="nav left" onClick={() => onNavigate(prev.id)} title="Poprzedni (←)">
+          <button className="nav left" onClick={() => onNavigate(prev.id)} title={t('viewer.prev')}>
             <Icon name="left" size={28} />
           </button>
         )}
         <Content key={entry.id} vault={vault} entry={entry} onDownload={onDownload} />
         {next && (
-          <button className="nav right" onClick={() => onNavigate(next.id)} title="Następny (→)">
+          <button className="nav right" onClick={() => onNavigate(next.id)} title={t('viewer.next')}>
             <Icon name="right" size={28} />
           </button>
         )}
@@ -71,11 +73,12 @@ export function Viewer({
 }
 
 function Content({ vault, entry, onDownload }: { vault: Vault; entry: Entry; onDownload: (e: Entry) => void }) {
+  const t = useT();
   const kind = kindOf(entry);
   const url = vault.url(entry);
   const [failed, setFailed] = useState(false);
 
-  if (failed) return <Unsupported entry={entry} onDownload={onDownload} reason="Przeglądarka nie potrafi odtworzyć tego formatu." />;
+  if (failed) return <Unsupported entry={entry} onDownload={onDownload} reason={t('viewer.cannotPlay')} />;
 
   switch (kind) {
     case 'image':
@@ -95,32 +98,34 @@ function Content({ vault, entry, onDownload }: { vault: Vault; entry: Entry; onD
     case 'text':
       return <TextView vault={vault} entry={entry} />;
     default:
-      return <Unsupported entry={entry} onDownload={onDownload} reason="Podgląd tego typu pliku nie jest dostępny." />;
+      return <Unsupported entry={entry} onDownload={onDownload} reason={t('viewer.noPreview')} />;
   }
 }
 
 function TextView({ vault, entry }: { vault: Vault; entry: Entry }) {
+  const t = useT();
   const [state, setState] = useState<{ text: string; truncated: boolean } | { error: string } | null>(null);
   useEffect(() => {
-    vault.readText(entry).then(setState, (e) => setState({ error: String(e?.message ?? e) }));
+    vault.readText(entry).then(setState, (e) => setState({ error: errorText(e) }));
   }, [vault, entry]);
-  if (!state) return <div className="muted">Odszyfrowywanie…</div>;
+  if (!state) return <div className="muted">{t('viewer.decrypting')}</div>;
   if ('error' in state) return <div className="error">{state.error}</div>;
   return (
     <div className="text-view">
-      {state.truncated && <div className="banner">Pokazano pierwsze 5 MB pliku.</div>}
+      {state.truncated && <div className="banner">{t('viewer.truncated')}</div>}
       <pre>{state.text}</pre>
     </div>
   );
 }
 
 function Unsupported({ entry, onDownload, reason }: { entry: Entry; onDownload: (e: Entry) => void; reason: string }) {
+  const t = useT();
   return (
     <div className="unsupported">
       <Icon name="file" size={64} />
       <p>{reason}</p>
       <button className="primary" onClick={() => onDownload(entry)}>
-        <Icon name="download" /> Pobierz odszyfrowany plik
+        <Icon name="download" /> {t('viewer.downloadDecrypted')}
       </button>
     </div>
   );

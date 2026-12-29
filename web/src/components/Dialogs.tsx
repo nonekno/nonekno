@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Vault } from '../lib/vault';
 import { Icon } from './icons';
+import { errorText, useT } from '../lib/i18n';
 
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   return (
@@ -26,8 +27,8 @@ function useAction() {
     setError(null);
     try {
       await fn();
-    } catch (e: any) {
-      setError(String(e?.message ?? e));
+    } catch (e) {
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -43,6 +44,7 @@ export function PromptDialog(p: {
   onCancel: () => void;
   onSubmit: (v: string) => Promise<unknown>;
 }) {
+  const t = useT();
   const [value, setValue] = useState(p.initial);
   const { busy, error, run } = useAction();
   const submit = (e: FormEvent) => {
@@ -67,7 +69,7 @@ export function PromptDialog(p: {
         {error && <p className="error">{error}</p>}
         <div className="row end">
           <button type="button" onClick={p.onCancel}>
-            Anuluj
+            {t('dlg.cancel')}
           </button>
           <button className="primary" disabled={busy || !value.trim()}>
             {p.confirm}
@@ -86,13 +88,14 @@ export function ConfirmDialog(p: {
   onCancel: () => void;
   onConfirm: () => Promise<unknown>;
 }) {
+  const t = useT();
   const { busy, error, run } = useAction();
   return (
     <Modal title={p.title} onClose={p.onCancel}>
       <p>{p.message}</p>
       {error && <p className="error">{error}</p>}
       <div className="row end">
-        <button onClick={p.onCancel}>Anuluj</button>
+        <button onClick={p.onCancel}>{t('dlg.cancel')}</button>
         <button className={p.danger ? 'danger solid' : 'primary'} autoFocus disabled={busy} onClick={() => run(p.onConfirm)}>
           {p.confirm}
         </button>
@@ -108,6 +111,7 @@ export function MoveDialog(p: {
   onCancel: () => void;
   onSubmit: (target: string | null) => Promise<unknown>;
 }) {
+  const t = useT();
   const [target, setTarget] = useState<string | null>(p.current);
   const { busy, error, run } = useAction();
   const moving = new Set(p.ids);
@@ -126,18 +130,18 @@ export function MoveDialog(p: {
       ));
 
   return (
-    <Modal title={`Przenieś (${p.ids.length})`} onClose={p.onCancel}>
+    <Modal title={t('dlg.moveTitle', { n: p.ids.length })} onClose={p.onCancel}>
       <div className="tree">
         <button className={'tree-item' + (target === null ? ' active' : '')} onClick={() => setTarget(null)}>
-          <Icon name="home" size={16} /> Sejf
+          <Icon name="home" size={16} /> {t('nav.vault')}
         </button>
         {renderLevel(null, 1)}
       </div>
       {error && <p className="error">{error}</p>}
       <div className="row end">
-        <button onClick={p.onCancel}>Anuluj</button>
+        <button onClick={p.onCancel}>{t('dlg.cancel')}</button>
         <button className="primary" disabled={busy || target === p.current} onClick={() => run(() => p.onSubmit(target))}>
-          Przenieś tutaj
+          {t('dlg.moveHere')}
         </button>
       </div>
     </Modal>

@@ -1,48 +1,45 @@
+import { useId, useState, type KeyboardEvent } from 'react';
 import { type Entry, type Vault, kindOf } from '../lib/vault';
 import { formatBytes, formatDate } from '../lib/format';
+import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 
-const KIND_LABEL: Record<string, string> = {
-  folder: 'Folder',
-  image: 'Obraz',
-  video: 'Wideo',
-  audio: 'Audio',
-  text: 'Tekst',
-  pdf: 'PDF',
-  other: 'Plik',
-};
-
-export function Sidebar({
-  vault,
-  entries,
-  onClose,
-  onOpen,
-  onDownload,
-  onRename,
-  onMove,
-  onDelete,
-}: {
+interface Props {
   vault: Vault;
   entries: Entry[];
+  folder: string | null;
+  tagFilter: string | null;
   onClose: () => void;
   onOpen: (e: Entry) => void;
   onDownload: (e: Entry) => void;
   onRename: (e: Entry) => void;
   onMove: (ids: string[]) => void;
   onDelete: (ids: string[]) => void;
-}) {
+  onTagClick: (tag: string) => void;
+}
+
+export function Sidebar(p: Props) {
+  const t = useT();
+  const { vault, entries } = p;
+  if (!entries.length) return <Overview {...p} />;
+
   const single = entries.length === 1 ? entries[0] : null;
   const ids = entries.map((e) => e.id);
   const kind = single ? kindOf(single) : null;
-  const location = single ? ['Sejf', ...vault.pathOf(single.parent).map((p) => p.name)].join(' / ') : '';
+  const location = single ? [t('nav.vault'), ...vault.pathOf(single.parent).map((x) => x.name)].join(' / ') : '';
   const totalBytes = entries.reduce((n, e) => n + (e.type === 'file' ? (e.size ?? 0) : 0), 0);
   const folders = entries.filter((e) => e.type === 'folder').length;
+
+  // Tags shared by every selected entry (for a single entry: its tags).
+  const common = (entries[0].tags ?? []).filter((tag) =>
+    entries.every((e) => e.tags?.some((x) => x.toLocaleLowerCase() === tag.toLocaleLowerCase())),
+  );
 
   return (
     <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
       <div className="sidebar-head">
-        <span className="muted">{single ? 'Szczegóły' : `Zaznaczono: ${entries.length}`}</span>
-        <button className="icon-btn" title="Odznacz (Esc)" onClick={onClose}>
+        <span className="muted">{single ? t('side.details') : t('side.selected', { n: entries.length })}</span>
+        <button className="icon-btn" title={t('side.deselect')} onClick={p.onClose}>
           <Icon name="close" size={16} />
         </button>
       </div>
@@ -54,59 +51,206 @@ export function Sidebar({
           </div>
           <div className="sidebar-name">{single.name}</div>
           <dl className="info">
-            <dt>Typ</dt>
-            <dd>{KIND_LABEL[kind!]}{single.type === 'file' && single.mime ? <span className="muted"> · {single.mime}</span> : null}</dd>
+            <dt>{t('side.type')}</dt>
+            <dd>
+              {t(`kind.${kind}` as Key)}
+              {single.type === 'file' && single.mime ? <span className="muted"> · {single.mime}</span> : null}
+            </dd>
             {single.type === 'file' ? (
               <>
-                <dt>Rozmiar</dt>
+                <dt>{t('side.size')}</dt>
                 <dd>{formatBytes(single.size ?? 0)}</dd>
               </>
             ) : (
               <>
-                <dt>Zawartość</dt>
-                <dd>{vault.children(single.id).length} el.</dd>
+                <dt>{t('side.contents')}</dt>
+                <dd>{t('browser.items', { n: vault.children(single.id).length })}</dd>
               </>
             )}
-            <dt>Zmieniono</dt>
+            <dt>{t('side.modified')}</dt>
             <dd>{formatDate(single.mtime)}</dd>
-            <dt>Położenie</dt>
+            <dt>{t('side.location')}</dt>
             <dd>{location}</dd>
           </dl>
         </>
       ) : (
         <dl className="info">
-          <dt>Pliki</dt>
+          <dt>{t('side.files')}</dt>
           <dd>{entries.length - folders}</dd>
-          <dt>Foldery</dt>
+          <dt>{t('side.folders')}</dt>
           <dd>{folders}</dd>
-          <dt>Rozmiar plików</dt>
+          <dt>{t('side.totalSize')}</dt>
           <dd>{formatBytes(totalBytes)}</dd>
         </dl>
       )}
 
+      <TagEditor
+        key={ids.join(',')}
+        vault={vault}
+        label={single ? t('side.tags') : t('side.tagsCommon')}
+        tags={common}
+        onAdd={(tags) => vault.addTags(ids, tags)}
+        onRemove={(tag) => vault.removeTag(ids, tag)}
+        onTagClick={p.onTagClick}
+      />
+
       <div className="sidebar-actions">
         {single && (
-          <button className="primary" onClick={() => onOpen(single)}>
-            <Icon name={single.type === 'folder' ? 'folder' : 'right'} /> Otwórz
+          <button className="primary" onClick={() => p.onOpen(single)}>
+            <Icon name={single.type === 'folder' ? 'folder' : 'right'} /> {t('side.open')}
           </button>
         )}
         {single?.type === 'file' && (
-          <button onClick={() => onDownload(single)} title="Pobierz odszyfrowany plik">
-            <Icon name="download" /> Pobierz
+          <button onClick={() => p.onDownload(single)} title={t('side.downloadTitle')}>
+            <Icon name="download" /> {t('side.download')}
           </button>
         )}
         {single && (
-          <button onClick={() => onRename(single)}>
-            <Icon name="edit" /> Zmień nazwę
+          <button onClick={() => p.onRename(single)}>
+            <Icon name="edit" /> {t('side.rename')}
           </button>
         )}
-        <button onClick={() => onMove(ids)}>
-          <Icon name="move" /> Przenieś
+        <button onClick={() => p.onMove(ids)}>
+          <Icon name="move" /> {t('side.move')}
         </button>
-        <button className="danger" onClick={() => onDelete(ids)}>
-          <Icon name="trash" /> Usuń
+        <button className="danger" onClick={() => p.onDelete(ids)}>
+          <Icon name="trash" /> {t('side.delete')}
         </button>
       </div>
     </aside>
+  );
+}
+
+/** Shown when nothing is selected: the current folder and all tags in the vault. */
+function Overview({ vault, folder, tagFilter, onTagClick }: Props) {
+  const t = useT();
+  const current = folder ? vault.get(folder) : null;
+  const items = tagFilter ? vault.byTag(tagFilter) : vault.children(folder);
+  const bytes = items.reduce((n, e) => n + (e.type === 'file' ? (e.size ?? 0) : 0), 0);
+  const tags = vault.allTags();
+
+  return (
+    <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
+      <div className="sidebar-head">
+        <span className="muted">{tagFilter ? t('nav.tag', { tag: tagFilter }) : t('side.thisFolder')}</span>
+      </div>
+      <div className="sidebar-icon k-folder">
+        <Icon name={tagFilter ? 'tag' : 'folder'} size={56} />
+      </div>
+      <div className="sidebar-name">{tagFilter ? `#${tagFilter}` : (current?.name ?? t('nav.vault'))}</div>
+      <dl className="info">
+        <dt>{t('side.contents')}</dt>
+        <dd>{t('browser.items', { n: items.length })}</dd>
+        <dt>{t('side.totalSize')}</dt>
+        <dd>{formatBytes(bytes)}</dd>
+      </dl>
+      <div className="stack-sm">
+        <div className="sidebar-label">{t('side.allTags')}</div>
+        {tags.length ? (
+          <div className="tags">
+            {tags.map((x) => (
+              <button
+                key={x.tag}
+                className={'tag' + (tagFilter?.toLocaleLowerCase() === x.tag.toLocaleLowerCase() ? ' active' : '')}
+                onClick={() => onTagClick(x.tag)}
+              >
+                {x.tag} <span className="tag-count">{x.count}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="hint">{t('side.noTags')}</p>
+        )}
+      </div>
+      <p className="hint">{t('side.hintSelect')}</p>
+    </aside>
+  );
+}
+
+function TagEditor({
+  vault,
+  label,
+  tags,
+  onAdd,
+  onRemove,
+  onTagClick,
+}: {
+  vault: Vault;
+  label: string;
+  tags: string[];
+  onAdd: (tags: string[]) => Promise<void>;
+  onRemove: (tag: string) => Promise<void>;
+  onTagClick: (tag: string) => void;
+}) {
+  const t = useT();
+  const listId = useId();
+  const [text, setText] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const have = new Set(tags.map((x) => x.toLocaleLowerCase()));
+  const suggestions = vault.allTags().filter((x) => !have.has(x.tag.toLocaleLowerCase()));
+
+  const commit = async (raw: string) => {
+    const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    if (!parts.length) return;
+    setError(null);
+    try {
+      await onAdd(parts);
+      setText('');
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation(); // keep Delete/Backspace/Enter away from the file browser shortcuts
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      void commit(text);
+    } else if (e.key === 'Backspace' && !text && tags.length) {
+      void onRemove(tags[tags.length - 1]);
+    } else if (e.key === 'Escape') {
+      setText('');
+      (e.target as HTMLInputElement).blur();
+    }
+  };
+
+  return (
+    <div className="stack-sm">
+      <div className="sidebar-label">{label}</div>
+      {tags.length > 0 && (
+        <div className="tags">
+          {tags.map((tag) => (
+            <span key={tag} className="tag">
+              <button className="tag-text" onClick={() => onTagClick(tag)}>
+                {tag}
+              </button>
+              <button className="tag-x" title={t('side.removeTag', { tag })} onClick={() => void onRemove(tag)}>
+                <Icon name="close" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <input
+        className="tag-input"
+        placeholder={t('side.addTag')}
+        value={text}
+        list={listId}
+        onChange={(e) => {
+          const v = e.target.value;
+          // Picking a suggestion from the datalist adds it right away.
+          if (suggestions.some((s) => s.tag === v)) void commit(v);
+          else setText(v);
+        }}
+        onKeyDown={onKey}
+        onBlur={() => void commit(text)}
+      />
+      <datalist id={listId}>
+        {suggestions.map((s) => (
+          <option key={s.tag} value={s.tag} />
+        ))}
+      </datalist>
+      {error ? <p className="error">{error}</p> : <p className="hint">{t('side.addTagHint')}</p>}
+    </div>
   );
 }

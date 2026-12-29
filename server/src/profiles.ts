@@ -26,7 +26,11 @@ export type PublicProfile = Omit<StoredProfile, 'authHash'>;
 const ID_RE = /^[a-f0-9]{32}$/;
 
 export class ProfileError extends Error {
-  constructor(public status: number, msg: string) {
+  constructor(
+    public status: number,
+    msg: string,
+    public code?: string,
+  ) {
     super(msg);
   }
 }
@@ -57,7 +61,7 @@ export class ProfileStore {
     try {
       return JSON.parse(await fs.readFile(this.file(id), 'utf8'));
     } catch (e: any) {
-      if (e?.code === 'ENOENT') throw new ProfileError(404, 'Profil nie istnieje');
+      if (e?.code === 'ENOENT') throw new ProfileError(404, 'The profile does not exist', 'profileNotFound');
       throw e;
     }
   }
@@ -95,12 +99,12 @@ export class ProfileStore {
   async create(input: { id: string; name: string; kdf: unknown; config: unknown; authToken: string }): Promise<PublicProfile> {
     const name = validName(input.name);
     if (!input.kdf || !input.config || typeof input.authToken !== 'string') {
-      throw new ProfileError(400, 'Niekompletne dane profilu');
+      throw new ProfileError(400, 'Incomplete profile data');
     }
     const existing = await this.list();
-    if (existing.some((p) => p.id === input.id)) throw new ProfileError(409, 'Profil już istnieje');
+    if (existing.some((p) => p.id === input.id)) throw new ProfileError(409, 'The profile already exists', 'profileExists');
     if (existing.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-      throw new ProfileError(409, 'Profil o tej nazwie już istnieje');
+      throw new ProfileError(409, 'A profile with this name already exists', 'profileNameExists');
     }
     const p: StoredProfile = {
       id: input.id,
@@ -119,7 +123,7 @@ export class ProfileStore {
   private async authorize(id: string, authToken: unknown): Promise<StoredProfile> {
     const p = await this.read(id);
     if (typeof authToken !== 'string' || !safeEqualHex(sha256hex(authToken), p.authHash)) {
-      throw new ProfileError(403, 'Brak uprawnień do profilu');
+      throw new ProfileError(403, 'Not allowed to change this profile', 'profileForbidden');
     }
     return p;
   }
@@ -131,8 +135,8 @@ export class ProfileStore {
     input: { rev: number; kdf?: unknown; config: unknown; newAuthToken?: string },
   ): Promise<PublicProfile> {
     const p = await this.authorize(id, authToken);
-    if (input.rev !== p.rev) throw new ProfileError(409, 'Profil został zmieniony w międzyczasie');
-    if (!input.config) throw new ProfileError(400, 'Brak konfiguracji');
+    if (input.rev !== p.rev) throw new ProfileError(409, 'The profile was changed in the meantime', 'profileConflict');
+    if (!input.config) throw new ProfileError(400, 'Missing configuration');
     p.config = input.config;
     if (input.kdf) p.kdf = input.kdf;
     if (input.newAuthToken) p.authHash = sha256hex(input.newAuthToken);
@@ -148,8 +152,8 @@ export class ProfileStore {
 }
 
 function validName(name: unknown): string {
-  if (typeof name !== 'string') throw new ProfileError(400, 'Brak nazwy profilu');
+  if (typeof name !== 'string') throw new ProfileError(400, 'Missing profile name');
   const n = name.trim();
-  if (n.length < 1 || n.length > 64) throw new ProfileError(400, 'Nazwa profilu: 1–64 znaki');
+  if (n.length < 1 || n.length > 64) throw new ProfileError(400, 'Profile name: 1–64 characters');
   return n;
 }

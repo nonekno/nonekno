@@ -1,5 +1,6 @@
 /** Page side of the decrypting service worker (see public/sw.js). */
 import { randomId } from './crypto';
+import { I18nError } from './i18n';
 
 export interface StreamInfo {
   mountId: string;
@@ -17,7 +18,7 @@ let ready: Promise<void> | null = null;
 export function initStreaming(): Promise<void> {
   if (ready) return ready;
   ready = (async () => {
-    if (!('serviceWorker' in navigator)) throw new Error('Ta przeglądarka nie obsługuje Service Workerów');
+    if (!('serviceWorker' in navigator)) throw new I18nError('err.noSW');
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (e.data?.type === 'nk-need-key') e.ports[0]?.postMessage(registry.get(e.data.token) ?? null);
     });
@@ -29,7 +30,7 @@ export function initStreaming(): Promise<void> {
         setTimeout(resolve, 3000);
       });
     }
-    if (!navigator.serviceWorker.controller) throw new Error('Service Worker nie przejął strony — odśwież okno');
+    if (!navigator.serviceWorker.controller) throw new I18nError('err.swControl');
   })();
   return ready;
 }

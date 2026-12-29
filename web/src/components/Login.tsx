@@ -1,17 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import * as api from '../lib/api';
 import { Session } from '../lib/session';
+import { errorText, t as tr, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 import { BackendFields } from './BackendFields';
+import { LanguagePicker } from './LanguagePicker';
 
 export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
+  const t = useT();
   const [profiles, setProfiles] = useState<api.ProfileSummary[] | null>(null);
   const [mode, setMode] = useState<'pick' | 'create'>('pick');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(() => {
     const m = sessionStorage.getItem('nk-msg');
     sessionStorage.removeItem('nk-msg');
-    return m;
+    return m ? tr(m as Key) : null;
   });
 
   useEffect(() => {
@@ -21,7 +24,7 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
         if (p.length === 0) setMode('create');
         if (p.length === 1) setSelected(p[0].id);
       },
-      (e) => setError(String(e.message ?? e)),
+      (e) => setError(errorText(e)),
     );
   }, []);
 
@@ -32,12 +35,14 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
           <Icon name="lock" size={28} />
           <div>
             <h1>nonekno</h1>
-            <p className="muted">Zaszyfrowany sejf na Twoje pliki</p>
+            <p className="muted">{t('app.tagline')}</p>
           </div>
+          <div className="spacer" />
+          <LanguagePicker compact />
         </div>
         {error && <p className="error">{error}</p>}
         {profiles === null ? (
-          <p className="muted">Wczytywanie…</p>
+          <p className="muted">{t('login.loading')}</p>
         ) : mode === 'pick' ? (
           <>
             <div className="profiles">
@@ -57,15 +62,11 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
             </div>
             {selected && <Unlock key={selected} profileId={selected} onUnlocked={onUnlocked} onError={setError} />}
             <button className="link" onClick={() => setMode('create')}>
-              + Nowy profil
+              {t('login.newProfile')}
             </button>
           </>
         ) : (
-          <Create
-            onUnlocked={onUnlocked}
-            onError={setError}
-            onCancel={profiles.length ? () => setMode('pick') : undefined}
-          />
+          <Create onUnlocked={onUnlocked} onError={setError} onCancel={profiles.length ? () => setMode('pick') : undefined} />
         )}
       </div>
     </div>
@@ -73,6 +74,7 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
 }
 
 function Unlock({ profileId, onUnlocked, onError }: { profileId: string; onUnlocked: (s: Session) => void; onError: (e: string | null) => void }) {
+  const t = useT();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -82,40 +84,41 @@ function Unlock({ profileId, onUnlocked, onError }: { profileId: string; onUnloc
     onError(null);
     try {
       onUnlocked(await Session.unlock(profileId, password));
-    } catch (err: any) {
-      onError(String(err?.message ?? err));
+    } catch (err) {
+      onError(errorText(err));
       setBusy(false);
     }
   }
 
   return (
     <form onSubmit={submit} className="stack">
-      <input type="password" placeholder="Hasło" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />
+      <input type="password" placeholder={t('login.password')} autoFocus value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />
       <button className="primary" disabled={busy || !password}>
-        {busy ? 'Odszyfrowywanie…' : 'Odblokuj'}
+        {busy ? t('login.unlocking') : t('login.unlock')}
       </button>
     </form>
   );
 }
 
 function Create({ onUnlocked, onError, onCancel }: { onUnlocked: (s: Session) => void; onError: (e: string | null) => void; onCancel?: () => void }) {
-  const [name, setName] = useState('Default');
+  const t = useT();
+  const [name, setName] = useState(() => tr('create.defaultName'));
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [backend, setBackend] = useState<api.BackendConfig>({ type: 'local', path: '' });
   const [vaultPassword, setVaultPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const problem =
-    !name.trim() ? 'Podaj nazwę profilu'
-    : password.length < 8 ? 'Hasło musi mieć co najmniej 8 znaków'
-    : password !== password2 ? 'Hasła się różnią'
-    : !backend.path.trim() ? 'Wskaż folder sejfu'
+  const problem: Key | null =
+    !name.trim() ? 'create.errName'
+    : password.length < 8 ? 'create.errPasswordLen'
+    : password !== password2 ? 'create.errPasswordMatch'
+    : !backend.path.trim() ? 'create.errPath'
     : null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (problem) return onError(problem);
+    if (problem) return onError(t(problem));
     setBusy(true);
     onError(null);
     try {
@@ -127,43 +130,43 @@ function Create({ onUnlocked, onError, onCancel }: { onUnlocked: (s: Session) =>
           vaultPassword: vaultPassword || undefined,
         }),
       );
-    } catch (err: any) {
-      onError(String(err?.message ?? err));
+    } catch (err) {
+      onError(errorText(err));
       setBusy(false);
     }
   }
 
   return (
     <form onSubmit={submit} className="stack">
-      <h3>Nowy profil</h3>
+      <h3>{t('create.title')}</h3>
       <label>
-        Nazwa profilu
+        {t('create.name')}
         <input value={name} onChange={(e) => setName(e.target.value)} autoFocus disabled={busy} />
       </label>
       <label>
-        Hasło
+        {t('create.password')}
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />
       </label>
       <label>
-        Powtórz hasło
+        {t('create.password2')}
         <input type="password" value={password2} onChange={(e) => setPassword2(e.target.value)} disabled={busy} />
       </label>
-      <p className="hint">Hasła nie da się odzyskać. Bez niego zawartości sejfu nie odszyfruje nikt, także Ty.</p>
+      <p className="hint">{t('create.passwordHint')}</p>
       <BackendFields value={backend} onChange={setBackend} disabled={busy} />
       <details>
-        <summary>Podpinam istniejący sejf z innym hasłem</summary>
+        <summary>{t('create.existingOther')}</summary>
         <label>
-          Obecne hasło sejfu
+          {t('create.existingPassword')}
           <input type="password" value={vaultPassword} onChange={(e) => setVaultPassword(e.target.value)} disabled={busy} />
         </label>
-        <p className="hint">Sejf zostanie przełączony na hasło tego profilu.</p>
+        <p className="hint">{t('create.existingHint')}</p>
       </details>
       <button className="primary" disabled={busy}>
-        {busy ? 'Tworzenie sejfu…' : 'Utwórz profil'}
+        {busy ? t('create.submitting') : t('create.submit')}
       </button>
       {onCancel && (
         <button type="button" className="link" onClick={onCancel} disabled={busy}>
-          ← Wróć do listy profili
+          {t('login.back')}
         </button>
       )}
     </form>

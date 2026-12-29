@@ -112,7 +112,7 @@ export class Session {
     try {
       config = await unsealJson<ProfileConfig>(encKey, profile.config, configAad(profile.id));
     } catch {
-      throw new VaultError('Nieprawidłowe hasło');
+      throw new VaultError('err.wrongPassword');
     }
     const { mountId } = await api.openMount(config.vault.backend);
     try {
@@ -143,7 +143,7 @@ export class Session {
   /** Change the password for both the profile and the vault header. */
   async changePassword(current: string, next: string): Promise<void> {
     const check = await profileKeys(current, this.profile.kdf);
-    if (check.authToken !== this.authToken) throw new VaultError('Obecne hasło jest nieprawidłowe');
+    if (check.authToken !== this.authToken) throw new VaultError('err.currentPassword');
     await rewrapVault(this.mountId, this.config.vault.masterKey, next);
     const kdf = newKdfParams();
     await this.saveConfig(this.config, kdf, await profileKeys(next, kdf));

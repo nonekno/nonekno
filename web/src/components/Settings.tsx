@@ -1,8 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import type { Session } from '../lib/session';
 import type { BackendConfig } from '../lib/api';
+import { errorText, locale, useT, type Key } from '../lib/i18n';
 import { Modal } from './Dialogs';
 import { BackendFields } from './BackendFields';
+import { LanguagePicker } from './LanguagePicker';
+
+type Tab = 'info' | 'password' | 'location' | 'language' | 'delete';
+const TABS: [Tab, Key][] = [
+  ['info', 'set.tabInfo'],
+  ['password', 'set.tabPassword'],
+  ['location', 'set.tabLocation'],
+  ['language', 'set.tabLanguage'],
+  ['delete', 'set.tabDelete'],
+];
 
 export function Settings({
   session,
@@ -15,52 +26,65 @@ export function Settings({
   onVaultChanged: () => void;
   onDeleted: () => void;
 }) {
-  const [tab, setTab] = useState<'info' | 'password' | 'location' | 'delete'>('info');
+  const t = useT();
+  const [tab, setTab] = useState<Tab>('info');
   return (
-    <Modal title="Ustawienia profilu" onClose={onClose}>
+    <Modal title={t('set.title')} onClose={onClose}>
       <div className="tabs">
-        {(
-          [
-            ['info', 'Informacje'],
-            ['password', 'Hasło'],
-            ['location', 'Lokalizacja sejfu'],
-            ['delete', 'Usuń profil'],
-          ] as const
-        ).map(([k, l]) => (
+        {TABS.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {l}
+            {t(l)}
           </button>
         ))}
       </div>
       {tab === 'info' && <Info session={session} />}
       {tab === 'password' && <Password session={session} onDone={onClose} />}
-      {tab === 'location' && <Location session={session} onDone={() => { onVaultChanged(); onClose(); }} />}
+      {tab === 'location' && (
+        <Location
+          session={session}
+          onDone={() => {
+            onVaultChanged();
+            onClose();
+          }}
+        />
+      )}
+      {tab === 'language' && (
+        <div className="stack">
+          <label>
+            {t('app.language')}
+            <LanguagePicker />
+          </label>
+          <p className="hint">{t('set.languageHint')}</p>
+        </div>
+      )}
       {tab === 'delete' && <Delete session={session} onDeleted={onDeleted} />}
     </Modal>
   );
 }
 
 function Info({ session }: { session: Session }) {
+  const t = useT();
   const b = session.config.vault.backend;
   return (
     <dl className="info">
-      <dt>Profil</dt>
+      <dt>{t('set.profile')}</dt>
       <dd>{session.profile.name}</dd>
-      <dt>Utworzony</dt>
-      <dd>{new Date(session.profile.created).toLocaleString('pl-PL')}</dd>
-      <dt>Magazyn</dt>
-      <dd>{b.type === 'local' ? 'Folder lokalny / NAS' : b.type}</dd>
-      <dt>Lokalizacja</dt>
+      <dt>{t('set.created')}</dt>
+      <dd>{new Date(session.profile.created).toLocaleString(locale())}</dd>
+      <dt>{t('set.storage')}</dt>
+      <dd>{b.type === 'local' ? t('backend.local') : b.type}</dd>
+      <dt>{t('set.location')}</dt>
       <dd className="mono">{b.path}</dd>
-      <dt>ID sejfu</dt>
+      <dt>{t('set.vaultId')}</dt>
       <dd className="mono">{session.config.vault.id}</dd>
-      <dt>Szyfrowanie</dt>
-      <dd>AES-256-GCM (porcje po 64 KB), klucz z hasła: Argon2id (64 MB, 3 iteracje)</dd>
+      <dt>{t('set.encryption')}</dt>
+      <dd>{t('set.encryptionValue')}</dd>
     </dl>
   );
 }
 
 function Password({ session, onDone }: { session: Session; onDone: () => void }) {
+  const t = useT();
   const [cur, setCur] = useState('');
   const [n1, setN1] = useState('');
   const [n2, setN2] = useState('');
@@ -69,16 +93,16 @@ function Password({ session, onDone }: { session: Session; onDone: () => void })
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (n1.length < 8) return setMsg({ err: 'Nowe hasło musi mieć co najmniej 8 znaków' });
-    if (n1 !== n2) return setMsg({ err: 'Hasła się różnią' });
+    if (n1.length < 8) return setMsg({ err: t('create.errPasswordLen') });
+    if (n1 !== n2) return setMsg({ err: t('create.errPasswordMatch') });
     setBusy(true);
     setMsg({});
     try {
       await session.changePassword(cur, n1);
-      setMsg({ ok: 'Hasło zmienione dla profilu i sejfu.' });
+      setMsg({ ok: t('set.passwordChanged') });
       setTimeout(onDone, 1200);
-    } catch (err: any) {
-      setMsg({ err: String(err?.message ?? err) });
+    } catch (err) {
+      setMsg({ err: errorText(err) });
     } finally {
       setBusy(false);
     }
@@ -87,23 +111,23 @@ function Password({ session, onDone }: { session: Session; onDone: () => void })
   return (
     <form className="stack" onSubmit={submit}>
       <label>
-        Obecne hasło
+        {t('set.currentPassword')}
         <input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoFocus />
       </label>
       <label>
-        Nowe hasło
+        {t('set.newPassword')}
         <input type="password" value={n1} onChange={(e) => setN1(e.target.value)} />
       </label>
       <label>
-        Powtórz nowe hasło
+        {t('set.newPassword2')}
         <input type="password" value={n2} onChange={(e) => setN2(e.target.value)} />
       </label>
-      <p className="hint">Zmienia się tylko opakowanie klucza sejfu. Pliki nie są szyfrowane ponownie, więc trwa to chwilę niezależnie od rozmiaru sejfu.</p>
+      <p className="hint">{t('set.passwordHint')}</p>
       {msg.err && <p className="error">{msg.err}</p>}
       {msg.ok && <p className="ok">{msg.ok}</p>}
       <div className="row end">
         <button className="primary" disabled={busy || !cur || !n1}>
-          {busy ? 'Zmieniam…' : 'Zmień hasło'}
+          {busy ? t('set.changing') : t('set.changePassword')}
         </button>
       </div>
     </form>
@@ -111,6 +135,7 @@ function Password({ session, onDone }: { session: Session; onDone: () => void })
 }
 
 function Location({ session, onDone }: { session: Session; onDone: () => void }) {
+  const t = useT();
   const [backend, setBackend] = useState<BackendConfig>(session.config.vault.backend);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -121,20 +146,20 @@ function Location({ session, onDone }: { session: Session; onDone: () => void })
     try {
       await session.changeLocation({ ...backend, path: backend.path.trim() });
       onDone();
-    } catch (er: any) {
-      setErr(String(er?.message ?? er));
+    } catch (er) {
+      setErr(errorText(er));
     } finally {
       setBusy(false);
     }
   }
   return (
     <form className="stack" onSubmit={submit}>
-      <p className="hint">Użyj tego, gdy sejf został przeniesiony, np. zmieniła się ścieżka NAS albo litera dysku. Pod nową ścieżką musi być ten sam sejf.</p>
+      <p className="hint">{t('set.locationHint')}</p>
       <BackendFields value={backend} onChange={setBackend} disabled={busy} />
       {err && <p className="error">{err}</p>}
       <div className="row end">
         <button className="primary" disabled={busy}>
-          {busy ? 'Sprawdzanie…' : 'Zapisz lokalizację'}
+          {busy ? t('set.checking') : t('set.saveLocation')}
         </button>
       </div>
     </form>
@@ -142,15 +167,14 @@ function Location({ session, onDone }: { session: Session; onDone: () => void })
 }
 
 function Delete({ session, onDeleted }: { session: Session; onDeleted: () => void }) {
+  const t = useT();
   const [confirm, setConfirm] = useState('');
   const [err, setErr] = useState<string | null>(null);
   return (
     <div className="stack">
-      <p>
-        Usuwa profil <strong>{session.profile.name}</strong> z tej aplikacji. <strong>Zaszyfrowany sejf w magazynie zostaje nienaruszony.</strong> Możesz go później podpiąć do nowego profilu, podając jego hasło.
-      </p>
+      <p>{t('set.deleteText', { name: session.profile.name })}</p>
       <label>
-        Wpisz nazwę profilu, aby potwierdzić
+        {t('set.deleteConfirm')}
         <input value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       </label>
       {err && <p className="error">{err}</p>}
@@ -158,9 +182,9 @@ function Delete({ session, onDeleted }: { session: Session; onDeleted: () => voi
         <button
           className="danger solid"
           disabled={confirm !== session.profile.name}
-          onClick={() => session.deleteProfile().then(onDeleted, (e) => setErr(String(e?.message ?? e)))}
+          onClick={() => session.deleteProfile().then(onDeleted, (e) => setErr(errorText(e)))}
         >
-          Usuń profil
+          {t('set.deleteButton')}
         </button>
       </div>
     </div>

@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Session } from '../lib/session';
 import { type Entry, kindOf } from '../lib/vault';
+import { errorText, useT } from '../lib/i18n';
 import { Icon } from './icons';
 import { Viewer } from './Viewer';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
 import { UploadPanel, useUploads, type PendingFile } from './Uploads';
-import { formatBytes, formatDate, plural } from '../lib/format';
+import { formatBytes, formatDate } from '../lib/format';
 
 type Dialog =
   | { k: 'mkdir' }
@@ -20,15 +21,18 @@ type Dialog =
 const DRAG_TYPE = 'application/x-nonekno-ids';
 
 export function Browser({ session, onLogout }: { session: Session; onLogout: () => void }) {
+  const t = useT();
   const [vault, setVault] = useState(session.vault);
   useSyncExternalStore(
     useCallback((cb) => vault.subscribe(cb), [vault]),
     () => vault.version,
   );
   const [folder, setFolder] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('nk-view') as 'grid' | 'list') || 'grid');
+  const [showPanel, setShowPanel] = useState(() => localStorage.getItem('nk-panel') !== '0');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,24 +44,38 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   // If the current folder disappears (deleted elsewhere), go to root.
   if (folder && !vault.get(folder)) setFolder(null);
 
-  const items = vault.children(folder);
+  const items = tagFilter ? vault.byTag(tagFilter) : vault.children(folder);
   const crumbs = vault.pathOf(folder);
-  const files = useMemo(() => items.filter((e) => e.type === 'file'), [items]);
+  const files = items.filter((e) => e.type === 'file');
   const stats = vault.stats();
+  // Drops and new folders go to the current folder (also while a tag is shown).
+  const target = folder;
 
   useEffect(() => localStorage.setItem('nk-view', view), [view]);
+  useEffect(() => localStorage.setItem('nk-panel', showPanel ? '1' : '0'), [showPanel]);
+  // If the shown tag no longer exists, fall back to the folder view.
+  if (tagFilter && !vault.allTags().some((x) => x.tag.toLocaleLowerCase() === tagFilter.toLocaleLowerCase())) setTagFilter(null);
+
   function go(id: string | null) {
     setFolder(id);
+    setTagFilter(null);
     setSelected(new Set());
     setAnchor(null);
+  }
+
+  function showTag(tag: string) {
+    setTagFilter(tag);
+    setSelected(new Set());
+    setAnchor(null);
+    setShowPanel(true);
   }
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
       await fn();
-    } catch (e: any) {
-      setError(String(e?.message ?? e));
+    } catch (e) {
+      setError(errorText(e));
     }
   };
 
@@ -100,10 +118,12 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
 
   function onKey(ev: KeyboardEvent) {
     if (dialog || viewing) return;
+    if ((ev.target as HTMLElement).tagName === 'INPUT') return;
     const sel = [...selected];
     if (ev.key === 'Delete' && sel.length) setDialog({ k: 'delete', ids: sel });
     else if (ev.key === 'F2' && sel.length === 1) setDialog({ k: 'rename', entry: vault.get(sel[0])! });
     else if (ev.key === 'Enter' && sel.length === 1) open(vault.get(sel[0])!);
+    else if (ev.key === 'Backspace' && tagFilter) setTagFilter(null);
     else if (ev.key === 'Backspace' && folder) go(vault.get(folder)?.parent ?? null);
     else if (ev.key === 'a' && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
@@ -112,27 +132,27 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   }
 
   // --- drag & drop: OS files -> upload; own items -> move -------------------------
-  function dragOver(ev: DragEvent, target: string | null) {
+  function dragOver(ev: DragEvent, to: string | null) {
     const types = ev.dataTransfer.types;
     if (!types.includes('Files') && !types.includes(DRAG_TYPE)) return;
     ev.preventDefault();
     ev.stopPropagation();
     ev.dataTransfer.dropEffect = types.includes(DRAG_TYPE) ? 'move' : 'copy';
-    setDropTarget(target);
+    setDropTarget(to);
   }
 
-  async function drop(ev: DragEvent, target: string | null) {
+  async function drop(ev: DragEvent, to: string | null) {
     ev.preventDefault();
     ev.stopPropagation();
     setDropTarget(undefined);
     const own = ev.dataTransfer.getData(DRAG_TYPE);
     if (own) {
-      const ids = (JSON.parse(own) as string[]).filter((id) => id !== target);
-      if (ids.length) await run(() => vault.move(ids, target));
+      const ids = (JSON.parse(own) as string[]).filter((id) => id !== to);
+      if (ids.length) await run(() => vault.move(ids, to));
       return;
     }
     const pending = await filesFromDrop(ev.dataTransfer);
-    if (pending.length) uploads.enqueue(pending, target);
+    if (pending.length) uploads.enqueue(pending, to);
   }
 
   function dragStart(ev: DragEvent, e: Entry) {
@@ -142,10 +162,30 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     ev.dataTransfer.effectAllowed = 'move';
   }
 
+  const folderDnD = (e: Entry) =>
+    e.type === 'folder'
+      ? {
+          onDragOver: (ev: DragEvent) => dragOver(ev, e.id),
+          onDragLeave: () => setDropTarget(undefined),
+          onDrop: (ev: DragEvent) => drop(ev, e.id),
+        }
+      : {};
+
   const sel = [...selected].map((id) => vault.get(id)).filter(Boolean) as Entry[];
+  const tagChips = (e: Entry, max: number) =>
+    e.tags?.length ? (
+      <span className="tags inline">
+        {e.tags.slice(0, max).map((tag) => (
+          <span key={tag} className="tag small">
+            {tag}
+          </span>
+        ))}
+        {e.tags.length > max && <span className="tag small more">+{e.tags.length - max}</span>}
+      </span>
+    ) : null;
 
   return (
-    <div className={'app' + (sel.length ? ' has-sidebar' : '')} tabIndex={0} onKeyDown={onKey}>
+    <div className={'app' + (showPanel ? ' has-sidebar' : '')} tabIndex={0} onKeyDown={onKey}>
       <header className="topbar">
         <div className="brand small">
           <Icon name="lock" size={20} />
@@ -154,16 +194,16 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         </div>
         <div className="spacer" />
         <span className="muted small-text">
-          {plural(stats.files, 'plik', 'pliki', 'plików')} · {plural(stats.folders, 'folder', 'foldery', 'folderów')} · {formatBytes(stats.bytes)}
+          {t('top.files', { n: stats.files })} · {t('top.folders', { n: stats.folders })} · {formatBytes(stats.bytes)}
         </span>
-        <button className="icon-btn" title="Odśwież" onClick={() => run(() => vault.reload())}>
+        <button className="icon-btn" title={t('top.refresh')} onClick={() => run(() => vault.reload())}>
           <Icon name="refresh" />
         </button>
-        <button className="icon-btn" title="Ustawienia" onClick={() => setDialog({ k: 'settings' })}>
+        <button className="icon-btn" title={t('top.settings')} onClick={() => setDialog({ k: 'settings' })}>
           <Icon name="settings" />
         </button>
-        <button className="icon-btn" title="Wyloguj" onClick={onLogout}>
-          <Icon name="logout" />
+        <button className="primary" onClick={onLogout}>
+          <Icon name="lock" /> {t('top.logout')}
         </button>
       </header>
 
@@ -176,7 +216,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             onDragLeave={() => setDropTarget(undefined)}
             onDrop={(e) => drop(e, null)}
           >
-            <Icon name="home" size={16} /> Sejf
+            <Icon name="home" size={16} /> {t('nav.vault')}
           </button>
           {crumbs.map((c) => (
             <span key={c.id} className="crumb-wrap">
@@ -192,122 +232,148 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
               </button>
             </span>
           ))}
+          {tagFilter && (
+            <span className="crumb-wrap">
+              <Icon name="right" size={14} />
+              <span className="tag active">
+                <span className="tag-text">
+                  <Icon name="tag" size={13} /> {tagFilter}
+                </span>
+                <button className="tag-x" title={t('nav.clearTag')} onClick={() => setTagFilter(null)}>
+                  <Icon name="close" size={12} />
+                </button>
+              </span>
+            </span>
+          )}
         </nav>
         <div className="spacer" />
         <div className="actions">
           <button onClick={() => setDialog({ k: 'mkdir' })}>
-            <Icon name="folderPlus" /> Nowy folder
+            <Icon name="folderPlus" /> {t('tb.newFolder')}
           </button>
           <button onClick={() => dirInput.current?.click()}>
-            <Icon name="folderUp" /> Wgraj folder
+            <Icon name="folderUp" /> {t('tb.uploadFolder')}
           </button>
           <button className="primary" onClick={() => fileInput.current?.click()}>
-            <Icon name="upload" /> Wgraj pliki
+            <Icon name="upload" /> {t('tb.uploadFiles')}
           </button>
         </div>
         <div className="seg">
-          <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')} title="Siatka">
+          <button className={view === 'grid' ? 'on' : ''} onClick={() => setView('grid')} title={t('tb.grid')}>
             <Icon name="grid" />
           </button>
-          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title="Lista">
+          <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} title={t('tb.list')}>
             <Icon name="list" />
           </button>
         </div>
+        <button className={'icon-btn toggle' + (showPanel ? ' on' : '')} onClick={() => setShowPanel(!showPanel)} title={t('tb.details')}>
+          <Icon name="sidebar" />
+        </button>
       </div>
 
       {error && (
         <div className="banner error" onClick={() => setError(null)}>
-          {error} <span className="muted">(kliknij, aby zamknąć)</span>
+          {error} <span className="muted">{t('browser.dismiss')}</span>
         </div>
       )}
 
       <div className="body">
-      <main
-        className={'content' + (dropTarget === folder ? ' drop-zone' : '')}
-        onClick={() => setSelected(new Set())}
-        onDragOver={(e) => dragOver(e, folder)}
-        onDragLeave={(e) => {
-          if (e.currentTarget === e.target) setDropTarget(undefined);
-        }}
-        onDrop={(e) => drop(e, folder)}
-      >
-        {items.length === 0 ? (
-          <div className="empty">
-            <Icon name="upload" size={40} />
-            <p>Folder jest pusty</p>
-            <p className="muted">Przeciągnij tu pliki lub foldery albo użyj przycisku „Wgraj pliki”. Pliki są szyfrowane na tym komputerze, zanim trafią do magazynu.</p>
-          </div>
-        ) : view === 'grid' ? (
-          <div className="grid">
-            {items.map((e) => (
-              <div
-                key={e.id}
-                className={'tile' + (selected.has(e.id) ? ' sel' : '') + (dropTarget === e.id ? ' drop' : '')}
-                onClick={(ev) => clickItem(ev, e)}
-                onDoubleClick={() => open(e)}
-                draggable
-                onDragStart={(ev) => dragStart(ev, e)}
-                onDragOver={e.type === 'folder' ? (ev) => dragOver(ev, e.id) : undefined}
-                onDragLeave={e.type === 'folder' ? () => setDropTarget(undefined) : undefined}
-                onDrop={e.type === 'folder' ? (ev) => drop(ev, e.id) : undefined}
-                title={e.name}
-              >
-                <div className={'tile-icon k-' + kindOf(e)}>
-                  <Icon name={kindOf(e)} size={42} />
-                </div>
-                <div className="tile-name">{e.name}</div>
-                <div className="tile-meta muted">{e.type === 'folder' ? `${vault.children(e.id).length} el.` : formatBytes(e.size ?? 0)}</div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <table className="list">
-            <thead>
-              <tr>
-                <th>Nazwa</th>
-                <th className="num">Rozmiar</th>
-                <th>Zmieniono</th>
-              </tr>
-            </thead>
-            <tbody>
+        <main
+          className={'content' + (dropTarget === target && dropTarget !== undefined ? ' drop-zone' : '')}
+          onClick={() => setSelected(new Set())}
+          onDragOver={(e) => dragOver(e, target)}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setDropTarget(undefined);
+          }}
+          onDrop={(e) => drop(e, target)}
+        >
+          {items.length === 0 ? (
+            <div className="empty">
+              <Icon name={tagFilter ? 'tag' : 'upload'} size={40} />
+              {tagFilter ? (
+                <p>{t('browser.emptyTag', { tag: tagFilter })}</p>
+              ) : (
+                <>
+                  <p>{t('browser.empty')}</p>
+                  <p className="muted">{t('browser.emptyHint')}</p>
+                </>
+              )}
+            </div>
+          ) : view === 'grid' ? (
+            <div className="grid">
               {items.map((e) => (
-                <tr
+                <div
                   key={e.id}
-                  className={(selected.has(e.id) ? 'sel' : '') + (dropTarget === e.id ? ' drop' : '')}
+                  className={'tile' + (selected.has(e.id) ? ' sel' : '') + (dropTarget === e.id ? ' drop' : '')}
                   onClick={(ev) => clickItem(ev, e)}
                   onDoubleClick={() => open(e)}
                   draggable
                   onDragStart={(ev) => dragStart(ev, e)}
-                  onDragOver={e.type === 'folder' ? (ev) => dragOver(ev, e.id) : undefined}
-                  onDragLeave={e.type === 'folder' ? () => setDropTarget(undefined) : undefined}
-                  onDrop={e.type === 'folder' ? (ev) => drop(ev, e.id) : undefined}
+                  {...folderDnD(e)}
+                  title={e.name}
                 >
-                  <td>
-                    <span className={'k-' + kindOf(e)}>
-                      <Icon name={kindOf(e)} />
-                    </span>{' '}
-                    {e.name}
-                  </td>
-                  <td className="num muted">{e.type === 'folder' ? '' : formatBytes(e.size ?? 0)}</td>
-                  <td className="muted">{formatDate(e.mtime)}</td>
-                </tr>
+                  <div className={'tile-icon k-' + kindOf(e)}>
+                    <Icon name={kindOf(e)} size={42} />
+                  </div>
+                  <div className="tile-name">{e.name}</div>
+                  <div className="tile-meta muted">
+                    {e.type === 'folder' ? t('browser.items', { n: vault.children(e.id).length }) : formatBytes(e.size ?? 0)}
+                  </div>
+                  {tagChips(e, 2)}
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          ) : (
+            <table className="list">
+              <thead>
+                <tr>
+                  <th>{t('col.name')}</th>
+                  <th>{t('col.tags')}</th>
+                  <th className="num">{t('col.size')}</th>
+                  <th>{t('col.modified')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((e) => (
+                  <tr
+                    key={e.id}
+                    className={(selected.has(e.id) ? 'sel' : '') + (dropTarget === e.id ? ' drop' : '')}
+                    onClick={(ev) => clickItem(ev, e)}
+                    onDoubleClick={() => open(e)}
+                    draggable
+                    onDragStart={(ev) => dragStart(ev, e)}
+                    {...folderDnD(e)}
+                  >
+                    <td>
+                      <span className={'k-' + kindOf(e)}>
+                        <Icon name={kindOf(e)} />
+                      </span>{' '}
+                      {e.name}
+                    </td>
+                    <td>{tagChips(e, 4)}</td>
+                    <td className="num muted">{e.type === 'folder' ? '' : formatBytes(e.size ?? 0)}</td>
+                    <td className="muted">{formatDate(e.mtime)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </main>
+        {showPanel && (
+          <Sidebar
+            vault={vault}
+            entries={sel}
+            folder={folder}
+            tagFilter={tagFilter}
+            onClose={() => setSelected(new Set())}
+            onOpen={open}
+            onDownload={download}
+            onRename={(e) => setDialog({ k: 'rename', entry: e })}
+            onMove={(ids) => setDialog({ k: 'move', ids })}
+            onDelete={(ids) => setDialog({ k: 'delete', ids })}
+            onTagClick={showTag}
+          />
         )}
-      </main>
-      {sel.length > 0 && (
-        <Sidebar
-          vault={vault}
-          entries={sel}
-          onClose={() => setSelected(new Set())}
-          onOpen={open}
-          onDownload={download}
-          onRename={(e) => setDialog({ k: 'rename', entry: e })}
-          onMove={(ids) => setDialog({ k: 'move', ids })}
-          onDelete={(ids) => setDialog({ k: 'delete', ids })}
-        />
-      )}
       </div>
 
       <input
@@ -317,7 +383,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         hidden
         onChange={(e) => {
           const list = [...(e.target.files ?? [])].map((file) => ({ file, dirs: [] }));
-          uploads.enqueue(list, folder);
+          uploads.enqueue(list, target);
           e.target.value = '';
         }}
       />
@@ -331,7 +397,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             file,
             dirs: (file.webkitRelativePath || file.name).split('/').slice(0, -1),
           }));
-          uploads.enqueue(list, folder);
+          uploads.enqueue(list, target);
           e.target.value = '';
         }}
       />
@@ -351,20 +417,20 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
 
       {dialog?.k === 'mkdir' && (
         <PromptDialog
-          title="Nowy folder"
-          label="Nazwa folderu"
+          title={t('dlg.newFolder')}
+          label={t('dlg.folderName')}
           initial=""
-          confirm="Utwórz"
+          confirm={t('dlg.create')}
           onCancel={() => setDialog(null)}
-          onSubmit={(name) => vault.mkdir(folder, name).then(() => setDialog(null))}
+          onSubmit={(name) => vault.mkdir(target, name).then(() => setDialog(null))}
         />
       )}
       {dialog?.k === 'rename' && (
         <PromptDialog
-          title="Zmień nazwę"
-          label="Nowa nazwa"
+          title={t('dlg.rename')}
+          label={t('dlg.newName')}
           initial={dialog.entry.name}
-          confirm="Zapisz"
+          confirm={t('dlg.save')}
           onCancel={() => setDialog(null)}
           onSubmit={(name) => vault.rename(dialog.entry.id, name).then(() => setDialog(null))}
         />
@@ -375,27 +441,31 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
           ids={dialog.ids}
           current={folder}
           onCancel={() => setDialog(null)}
-          onSubmit={(target) => vault.move(dialog.ids, target).then(() => {
-            setDialog(null);
-            setSelected(new Set());
-          })}
+          onSubmit={(to) =>
+            vault.move(dialog.ids, to).then(() => {
+              setDialog(null);
+              setSelected(new Set());
+            })
+          }
         />
       )}
       {dialog?.k === 'delete' && (
         <ConfirmDialog
-          title="Usunąć?"
+          title={t('dlg.deleteTitle')}
           message={
             dialog.ids.length === 1
-              ? `„${vault.get(dialog.ids[0])?.name}” zostanie trwale usunięty${vault.get(dialog.ids[0])?.type === 'folder' ? ' razem z zawartością' : ''}.`
-              : `${dialog.ids.length} elementów zostanie trwale usuniętych (foldery razem z zawartością).`
+              ? t(vault.get(dialog.ids[0])?.type === 'folder' ? 'dlg.deleteFolder' : 'dlg.deleteOne', { name: vault.get(dialog.ids[0])?.name ?? '' })
+              : t('dlg.deleteMany', { n: dialog.ids.length })
           }
-          confirm="Usuń"
+          confirm={t('dlg.delete')}
           danger
           onCancel={() => setDialog(null)}
-          onConfirm={() => vault.remove(dialog.ids).then(() => {
-            setDialog(null);
-            setSelected(new Set());
-          })}
+          onConfirm={() =>
+            vault.remove(dialog.ids).then(() => {
+              setDialog(null);
+              setSelected(new Set());
+            })
+          }
         />
       )}
       {dialog?.k === 'settings' && (

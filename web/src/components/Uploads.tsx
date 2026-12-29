@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Vault } from '../lib/vault';
 import { formatBytes } from '../lib/format';
 import { Icon } from './icons';
+import { errorText, useT } from '../lib/i18n';
 
 export interface PendingFile {
   file: File;
@@ -50,7 +51,7 @@ export function useUploads(vault: Vault) {
         await vault.upload(next.file, next.file.name, parent, (p) => patch(next.id, { done: p.done }), abort.signal);
         patch(next.id, { status: 'done', done: next.file.size, abort: undefined });
       } catch (e: any) {
-        patch(next.id, abort.signal.aborted ? { status: 'cancelled', abort: undefined } : { status: 'error', error: String(e?.message ?? e), abort: undefined });
+        patch(next.id, abort.signal.aborted ? { status: 'cancelled', abort: undefined } : { status: 'error', error: errorText(e), abort: undefined });
       } finally {
         running.current = false;
         setJobs((js) => [...js]); // kick the effect for the next job
@@ -88,6 +89,7 @@ export function useUploads(vault: Vault) {
 }
 
 export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads> }) {
+  const t = useT();
   const [collapsed, setCollapsed] = useState(false);
   const { jobs } = uploads;
   if (!jobs.length) return null;
@@ -100,7 +102,7 @@ export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads
     <div className="uploads">
       <div className="uploads-head" onClick={() => setCollapsed(!collapsed)}>
         <Icon name="upload" size={16} />
-        <strong>{remaining ? `Szyfrowanie i wysyłanie: ${remaining}` : failed ? `Błędy: ${failed}` : 'Wysłano wszystko'}</strong>
+        <strong>{remaining ? t('up.working', { n: remaining }) : failed ? t('up.errors', { n: failed }) : t('up.allDone')}</strong>
         <span className="muted">
           {formatBytes(doneBytes)} / {formatBytes(totalBytes)}
         </span>
@@ -113,7 +115,7 @@ export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads
               uploads.clearFinished();
             }}
           >
-            Wyczyść
+            {t('up.clear')}
           </button>
         )}
       </div>
@@ -128,19 +130,19 @@ export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads
                 {[...j.dirs, j.file.name].join('/')}
               </div>
               <div className="job-meta">
-                {j.status === 'uploading' && `${Math.floor((100 * j.done) / Math.max(1, j.file.size))}% z ${formatBytes(j.file.size)}`}
-                {j.status === 'queued' && `w kolejce · ${formatBytes(j.file.size)}`}
+                {j.status === 'uploading' && t('up.progress', { pct: Math.floor((100 * j.done) / Math.max(1, j.file.size)), size: formatBytes(j.file.size) })}
+                {j.status === 'queued' && t('up.queued', { size: formatBytes(j.file.size) })}
                 {j.status === 'done' && '✓'}
-                {j.status === 'cancelled' && 'anulowano'}
-                {j.status === 'error' && <span className="error" title={j.error}>błąd: {j.error}</span>}
+                {j.status === 'cancelled' && t('up.cancelled')}
+                {j.status === 'error' && <span className="error" title={j.error}>{t('up.error', { msg: j.error ?? '' })}</span>}
               </div>
               {(j.status === 'uploading' || j.status === 'queued') && (
-                <button className="icon-btn" title="Anuluj" onClick={() => uploads.cancel(j.id)}>
+                <button className="icon-btn" title={t('up.cancel')} onClick={() => uploads.cancel(j.id)}>
                   <Icon name="close" size={14} />
                 </button>
               )}
               {(j.status === 'error' || j.status === 'cancelled') && (
-                <button className="icon-btn" title="Ponów" onClick={() => uploads.retry(j.id)}>
+                <button className="icon-btn" title={t('up.retry')} onClick={() => uploads.retry(j.id)}>
                   <Icon name="refresh" size={14} />
                 </button>
               )}

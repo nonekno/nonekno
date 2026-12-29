@@ -67,11 +67,13 @@ Porcja *i*: `AES-256-GCM(fileKey, nonce_i, jawne[i·C … (i+1)·C))`, czyli szy
   "entries": {
     "<id>": { "id": "<id>", "type": "folder", "name": "Zdjęcia", "parent": null, "mtime": 0 },
     "<id>": { "id": "<id>", "type": "file", "name": "a.mp4", "parent": "<id folderu>", "mtime": 0,
-              "size": 123, "mime": "video/mp4", "key": "<b64 klucz pliku>", "chunkSize": 65536 }
+              "size": 123, "mime": "video/mp4", "key": "<b64 klucz pliku>", "chunkSize": 65536,
+              "tags": ["wakacje", "2025"] }
   }
 }
 ```
 
+Pole `tags` jest opcjonalne (dowolna lista etykiet, wielkość liter nie ma znaczenia przy porównywaniu). Jak cały indeks, tagi są zaszyfrowane i nie są widoczne w magazynie.
 Klucz pliku jest zapisany w indeksie (otwarcie pliku nie wymaga wtedy dodatkowego zapytania), a także w nagłówku pliku (do odzyskiwania).
 Przed zapisem nowego indeksu poprzednia wersja trafia do `index.bak.nkv`, a lokalny backend zapisuje pliki atomowo (plik tymczasowy, potem rename).
 

@@ -40,20 +40,22 @@ export class LocalBackend implements Backend {
 
   constructor(cfg: LocalBackendConfig) {
     const roots = allowedRoots();
-    const where = roots.length ? ` Dostępne lokalizacje: ${roots.join(', ')}` : '';
-    if (typeof cfg.path !== 'string') throw new BackendConfigError('Brak ścieżki folderu');
+    const where = roots.length ? ` Available locations: ${roots.join(', ')}` : '';
+    if (typeof cfg.path !== 'string') throw new BackendConfigError('Missing folder path', 'pathNotAbsolute', { roots });
     if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(cfg.path)) {
       throw new BackendConfigError(
-        `Serwer działa na Linuxie (np. w kontenerze Docker) i nie widzi dysków Windows takich jak ${cfg.path.slice(0, 2)}. ` +
-          `Zamontuj ten folder jako wolumen kontenera i podaj ścieżkę wewnątrz kontenera.${where}`,
+        `The server runs on Linux (e.g. in a Docker container) and cannot see Windows drives such as ${cfg.path.slice(0, 2)}. ` +
+          `Mount the folder as a container volume and enter the path inside the container.${where}`,
+        'windowsPathOnLinux',
+        { drive: cfg.path.slice(0, 2), roots },
       );
     }
     if (!path.isAbsolute(cfg.path)) {
-      throw new BackendConfigError(`Ścieżka folderu musi być bezwzględna.${where}`);
+      throw new BackendConfigError(`The folder path must be absolute.${where}`, 'pathNotAbsolute', { roots });
     }
     this.root = path.resolve(cfg.path);
     if (roots.length && !roots.some((r) => isInside(this.root, r))) {
-      throw new BackendConfigError(`Folder poza dozwolonymi lokalizacjami.${where}`);
+      throw new BackendConfigError(`The folder is outside the allowed locations.${where}`, 'pathNotAllowed', { roots });
     }
   }
 
@@ -61,13 +63,13 @@ export class LocalBackend implements Backend {
   async init(): Promise<void> {
     try {
       const st = await fs.stat(this.root);
-      if (!st.isDirectory()) throw new BackendConfigError('Wskazana ścieżka nie jest folderem');
+      if (!st.isDirectory()) throw new BackendConfigError('The path is not a folder', 'notDirectory');
     } catch (e: any) {
       if (e?.code !== 'ENOENT') throw e;
       try {
         await fs.mkdir(this.root);
       } catch (e2: any) {
-        throw new BackendConfigError(`Nie można utworzyć folderu: ${e2?.code ?? e2}`);
+        throw new BackendConfigError(`Cannot create the folder: ${e2?.code ?? e2}`, 'cannotCreate', { reason: String(e2?.code ?? e2) });
       }
     }
   }

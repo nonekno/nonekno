@@ -26,6 +26,8 @@ const P: Record<string, string> = {
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
   home: 'M3 11l9-7 9 7M5 10v10h14V10',
   plus: 'M12 5v14M5 12h14',
+  tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM7.5 7.5h.01',
+  sidebar: 'M4 4h16v16H4zM15 4v16',
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof P | Kind; size?: number }) {

@@ -13,7 +13,7 @@ export async function createBackend(cfg: BackendConfig): Promise<Backend> {
       return b;
     }
     default:
-      throw new BackendConfigError(`Nieobsługiwany typ backendu: ${(cfg as any)?.type}`);
+      throw new BackendConfigError(`Unsupported backend type: ${(cfg as any)?.type}`);
   }
 }
 

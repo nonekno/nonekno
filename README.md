@@ -5,6 +5,8 @@ Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (t
 - Pliki są szyfrowane **w przeglądarce**, w locie i porcjami. Niezaszyfrowana treść nigdy nie opuszcza komputera.
 - W magazynie nie widać nazw plików ani struktury folderów, tylko losowe identyfikatory.
 - Otwarte pliki są deszyfrowane strumieniowo przez Service Worker: wideo i audio można przewijać, a plik wielogigabajtowy nie trafia w całości do pamięci.
+- Pliki i foldery można opisywać tagami (też zaszyfrowanymi) i przeglądać sejf według tagu.
+- Interfejs po angielsku (domyślnie) i po polsku. Języki dodaje się w `web/src/lib/i18n.ts`.
 - Profil (konto) ma hasło i dokładnie jeden sejf. Wszystkie klucze są tylko w pamięci, więc zamknięcie okna oznacza wylogowanie.
 
 ## Uruchomienie

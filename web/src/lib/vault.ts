@@ -32,6 +32,7 @@ import {
   utf8,
 } from './crypto';
 import { streamUrl } from './stream';
+import { I18nError } from './i18n';
 
 export const VAULT_HEADER = 'nonekno.vault';
 const INDEX = 'index.nkv';
@@ -53,6 +54,8 @@ export interface Entry {
   name: string;
   parent: string | null;
   mtime: number;
+  /** Free-form labels (encrypted with the index like everything else). */
+  tags?: string[];
   // files only:
   size?: number;
   mime?: string;
@@ -67,7 +70,8 @@ interface IndexDoc {
   entries: Record<string, Entry>;
 }
 
-export class VaultError extends Error {}
+/** Vault errors carry a translation key (see i18n.ts). */
+export const VaultError = I18nError;
 
 const vaultAad = (id: string) => `nonekno/vault/${id}`;
 
@@ -83,7 +87,7 @@ async function readHeader(mountId: string): Promise<VaultHeader | null> {
   const raw = await api.getObject(mountId, VAULT_HEADER);
   if (!raw) return null;
   const h = JSON.parse(decodeUtf8(raw)) as VaultHeader;
-  if (h.format !== 'nonekno-vault' || h.version !== 1) throw new VaultError('Nieznany format sejfu');
+  if (h.format !== 'nonekno-vault' || h.version !== 1) throw new VaultError('err.vaultFormat');
   return h;
 }
 
@@ -93,7 +97,7 @@ export async function vaultExists(mountId: string): Promise<boolean> {
 
 /** Create a new vault in an empty location. Returns its id and master key. */
 export async function createVault(mountId: string, password: string): Promise<{ vaultId: string; masterKey: string }> {
-  if (await vaultExists(mountId)) throw new VaultError('W tej lokalizacji jest już sejf');
+  if (await vaultExists(mountId)) throw new VaultError('err.vaultExists');
   const id = randomId();
   const masterRaw = randomBytes(32);
   const kdf = newKdfParams();
@@ -115,19 +119,19 @@ export async function createVault(mountId: string, password: string): Promise<{ 
 /** Unlock an existing vault with its password (attaching it to a new profile). */
 export async function unlockVaultWithPassword(mountId: string, password: string): Promise<{ vaultId: string; masterKey: string }> {
   const h = await readHeader(mountId);
-  if (!h) throw new VaultError('W tej lokalizacji nie ma sejfu');
+  if (!h) throw new VaultError('err.noVault');
   try {
     const raw = await unseal(await vaultKek(password, h.kdf), h.masterKey, vaultAad(h.id));
     return { vaultId: h.id, masterKey: toB64(raw) };
   } catch {
-    throw new VaultError('Hasło nie pasuje do sejfu w tej lokalizacji');
+    throw new VaultError('err.vaultPassword');
   }
 }
 
 /** Re-wrap the master key under a new password. Data is not re-encrypted. */
 export async function rewrapVault(mountId: string, masterKey: string, newPassword: string): Promise<void> {
   const h = await readHeader(mountId);
-  if (!h) throw new VaultError('W tej lokalizacji nie ma sejfu');
+  if (!h) throw new VaultError('err.noVault');
   h.kdf = newKdfParams();
   h.masterKey = await seal(await vaultKek(newPassword, h.kdf), fromB64(masterKey), vaultAad(h.id));
   await api.putObject(mountId, VAULT_HEADER, utf8(JSON.stringify(h, null, 2)));
@@ -153,8 +157,8 @@ export class Vault {
 
   static async open(mountId: string, vaultId: string, masterKey: string): Promise<Vault> {
     const h = await readHeader(mountId);
-    if (!h) throw new VaultError('Nie znaleziono sejfu we wskazanej lokalizacji');
-    if (h.id !== vaultId) throw new VaultError('W tej lokalizacji jest inny sejf niż zapisany w profilu');
+    if (!h) throw new VaultError('err.vaultNotFound');
+    if (h.id !== vaultId) throw new VaultError('err.otherVault');
     const v = new Vault(mountId, vaultId, await importAesKey(fromB64(masterKey)));
     await v.reload();
     return v;
@@ -169,14 +173,14 @@ export class Vault {
         if (doc.format !== 'nonekno-index') throw new Error('format');
         this.doc = doc;
         this.lastCipher = ct;
-        if (key === INDEX_BAK) console.warn('nonekno: główny indeks uszkodzony, użyto kopii zapasowej');
+        if (key === INDEX_BAK) console.warn('nonekno: main index damaged, using the backup');
         this.changed();
         return;
       } catch (e) {
         console.warn(`nonekno: cannot read ${key}`, e);
       }
     }
-    throw new VaultError('Nie można odczytać indeksu sejfu (uszkodzony lub zły klucz)');
+    throw new VaultError('err.index');
   }
 
   subscribe(fn: () => void): () => void {
@@ -253,6 +257,65 @@ export class Vault {
     return { files, folders, bytes };
   }
 
+  /** Every tag used in the vault with its number of entries, most used first. */
+  allTags(): { tag: string; count: number }[] {
+    const m = new Map<string, { tag: string; count: number }>();
+    for (const e of Object.values(this.doc.entries)) {
+      for (const t of e.tags ?? []) {
+        const k = t.toLocaleLowerCase();
+        const cur = m.get(k);
+        if (cur) cur.count++;
+        else m.set(k, { tag: t, count: 1 });
+      }
+    }
+    return [...m.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+
+  /** All entries (anywhere in the vault) carrying a tag, case-insensitive. */
+  byTag(tag: string): Entry[] {
+    const k = tag.toLocaleLowerCase();
+    return Object.values(this.doc.entries)
+      .filter((e) => e.tags?.some((t) => t.toLocaleLowerCase() === k))
+      .sort((a, b) => (a.type !== b.type ? (a.type === 'folder' ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true })));
+  }
+
+  async addTags(ids: string[], tags: string[]): Promise<void> {
+    const clean = tags.map(validateTag).filter(Boolean) as string[];
+    if (!clean.length) return;
+    let changed = false;
+    for (const id of ids) {
+      const e = this.doc.entries[id];
+      if (!e) continue;
+      const cur = e.tags ?? [];
+      for (const t of clean) {
+        // Reuse the spelling already used elsewhere in the vault, so "Wakacje" and "wakacje" stay one tag.
+        const canonical = this.allTags().find((x) => x.tag.toLocaleLowerCase() === t.toLocaleLowerCase())?.tag ?? t;
+        if (!cur.some((c) => c.toLocaleLowerCase() === t.toLocaleLowerCase())) {
+          cur.push(canonical);
+          changed = true;
+        }
+      }
+      e.tags = cur;
+    }
+    if (changed) await this.save();
+  }
+
+  async removeTag(ids: string[], tag: string): Promise<void> {
+    const k = tag.toLocaleLowerCase();
+    let changed = false;
+    for (const id of ids) {
+      const e = this.doc.entries[id];
+      if (!e?.tags) continue;
+      const next = e.tags.filter((t) => t.toLocaleLowerCase() !== k);
+      if (next.length !== e.tags.length) {
+        changed = true;
+        if (next.length) e.tags = next;
+        else delete e.tags;
+      }
+    }
+    if (changed) await this.save();
+  }
+
   private descendants(id: string): Entry[] {
     const out: Entry[] = [];
     const walk = (pid: string) => {
@@ -288,7 +351,7 @@ export class Vault {
 
   async mkdir(parent: string | null, name: string): Promise<Entry> {
     name = validateName(name);
-    if (this.nameTaken(parent, name)) throw new VaultError(`„${name}” już istnieje`);
+    if (this.nameTaken(parent, name)) throw new VaultError('err.nameExists', { name });
     const e: Entry = { id: randomId(), type: 'folder', name, parent, mtime: Date.now() };
     this.doc.entries[e.id] = e;
     await this.save();
@@ -320,7 +383,7 @@ export class Vault {
     const e = this.doc.entries[id];
     if (!e) return;
     name = validateName(name);
-    if (this.nameTaken(e.parent, name, id)) throw new VaultError(`„${name}” już istnieje`);
+    if (this.nameTaken(e.parent, name, id)) throw new VaultError('err.nameExists', { name });
     e.name = name;
     e.mtime = Date.now();
     await this.save();
@@ -331,7 +394,7 @@ export class Vault {
       const e = this.doc.entries[id];
       if (!e || e.parent === target) continue;
       if (target && (target === id || this.descendants(id).some((d) => d.id === target))) {
-        throw new VaultError(`Nie można przenieść „${e.name}” do jego własnego podfolderu`);
+        throw new VaultError('err.moveIntoSelf', { name: e.name });
       }
       e.name = this.uniqueName(target, e.name);
       e.parent = target;
@@ -415,7 +478,7 @@ export class Vault {
 
   /** Same-origin URL served by the service worker, decrypting on the fly. */
   url(e: Entry, opts: { download?: boolean } = {}): string {
-    if (e.type !== 'file' || !e.key) throw new VaultError('To nie jest plik');
+    if (e.type !== 'file' || !e.key) throw new VaultError('err.notFile');
     return streamUrl(
       {
         mountId: this.mountId,
@@ -433,7 +496,7 @@ export class Vault {
   async readText(e: Entry, maxBytes = 5 * 1024 * 1024): Promise<{ text: string; truncated: boolean }> {
     if (!e.size) return { text: '', truncated: false };
     const r = await fetch(this.url(e), { headers: { Range: `bytes=0-${maxBytes - 1}` } });
-    if (!r.ok) throw new VaultError(`Odczyt nie powiódł się (${r.status})`);
+    if (!r.ok) throw new VaultError('err.read', { status: r.status });
     const buf = new Uint8Array(await r.arrayBuffer());
     return { text: new TextDecoder().decode(buf), truncated: (e.size ?? 0) > maxBytes };
   }
@@ -458,11 +521,19 @@ async function sendPart(mountId: string, uploadId: string, offset: number, body:
 
 export function validateName(name: string): string {
   const n = name.trim();
-  if (!n) throw new VaultError('Nazwa nie może być pusta');
-  if (n.length > 255) throw new VaultError('Nazwa jest za długa');
-  if (/[/\\\u0000]/.test(n)) throw new VaultError('Nazwa nie może zawierać / ani \\');
-  if (n === '.' || n === '..') throw new VaultError('Niedozwolona nazwa');
+  if (!n) throw new VaultError('err.nameEmpty');
+  if (n.length > 255) throw new VaultError('err.nameLong');
+  if (/[/\\\u0000]/.test(n)) throw new VaultError('err.nameSlash');
+  if (n === '.' || n === '..') throw new VaultError('err.nameBad');
   return n;
+}
+
+/** Normalize a tag: trimmed, single spaces, no leading '#', 1–48 chars. Returns null if empty. */
+export function validateTag(tag: string): string | null {
+  const t = tag.replace(/^#+/, '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  if (t.length > 48) throw new VaultError('err.tagLong');
+  return t;
 }
 
 const MIME: Record<string, string> = {

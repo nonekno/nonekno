@@ -1,7 +1,12 @@
 /** Thin client for the nonekno server. Only ciphertext and encrypted blobs cross this boundary. */
 
 export class ApiError extends Error {
-  constructor(public status: number, msg: string) {
+  constructor(
+    public status: number,
+    msg: string,
+    public code?: string,
+    public params?: Record<string, string | number>,
+  ) {
     super(msg);
   }
 }
@@ -20,13 +25,17 @@ async function call<T>(method: string, url: string, body?: unknown, headers: Rec
 
 async function toError(r: Response): Promise<ApiError> {
   let msg = `${r.status} ${r.statusText}`;
+  let code: string | undefined;
+  let params: Record<string, string | number> | undefined;
   try {
     const j = await r.json();
     if (j?.error) msg = j.error;
+    code = j?.code;
+    params = j?.params;
   } catch {
     /* not json */
   }
-  return new ApiError(r.status, msg);
+  return new ApiError(r.status, msg, code, params);
 }
 
 export interface ServerInfo {

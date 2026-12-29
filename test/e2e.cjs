@@ -48,14 +48,14 @@ async function main() {
 
   log('create profile');
   await js(`
-    await $wait(() => $btn('Utwórz profil'));
-    $set($labelInput('Nazwa profilu'), 'Testowy');
-    $set($labelInput('Hasło'), ${JSON.stringify(PASSWORD)});
-    $set($labelInput('Powtórz hasło'), ${JSON.stringify(PASSWORD)});
-    $set($labelInput('Folder sejfu'), ${JSON.stringify(vaultDir)});
-    await $click('Utwórz profil');
-    await $wait(() => $btn('Wgraj pliki') || document.querySelector('.error')?.textContent);
-    if (!$btn('Wgraj pliki')) throw new Error(document.querySelector('.error').textContent);
+    await $wait(() => $btn('Create profile'));
+    $set($labelInput('Profile name'), 'Testowy');
+    $set($labelInput('Password'), ${JSON.stringify(PASSWORD)});
+    $set($labelInput('Repeat password'), ${JSON.stringify(PASSWORD)});
+    $set($labelInput('Vault folder'), ${JSON.stringify(vaultDir)});
+    await $click('Create profile');
+    await $wait(() => $btn('Upload files') || document.querySelector('.error')?.textContent);
+    if (!$btn('Upload files')) throw new Error(document.querySelector('.error').textContent);
   `);
 
   log('upload image (multi-chunk) + text');
@@ -71,7 +71,7 @@ async function main() {
     const dt = new DataTransfer(); files.forEach(f => dt.items.add(f));
     const input = document.querySelector('input[type=file][multiple]');
     input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
-    await $wait(() => document.querySelector('.uploads')?.textContent.includes('Wysłano wszystko'), 60000);
+    await $wait(() => document.querySelector('.uploads')?.textContent.includes('All uploaded'), 60000);
     return { size: png.size, sha: await $sha(await png.arrayBuffer()) };
   `);
   log('png size', info.size);
@@ -91,15 +91,45 @@ async function main() {
   log('select -> sidebar with actions, toolbar stays; click again -> deselect');
   await js(`
     const tile = () => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));
+    const gridW = document.querySelector('.grid').getBoundingClientRect().width;
     tile().click();
-    const side = await $wait(() => document.querySelector('.sidebar'));
-    for (const a of ['Otwórz', 'Pobierz', 'Zmień nazwę', 'Przenieś', 'Usuń']) {
+    const side = await $wait(() => document.querySelector('.sidebar') && [...document.querySelectorAll('.sidebar button')].some(b => b.textContent.includes('Rename')) && document.querySelector('.sidebar'));
+    const gridW2 = document.querySelector('.grid').getBoundingClientRect().width;
+    if (Math.abs(gridW - gridW2) > 0.5) throw new Error('grid width changed on select: ' + gridW + ' -> ' + gridW2);
+    for (const a of ['Open', 'Download', 'Rename', 'Move', 'Delete']) {
       if (![...side.querySelectorAll('button')].some(b => b.textContent.includes(a))) throw new Error('sidebar missing ' + a);
     }
-    if (!side.textContent.includes('notatka.txt') || !side.textContent.includes('Sejf')) throw new Error('sidebar details');
-    for (const a of ['Nowy folder', 'Wgraj folder', 'Wgraj pliki']) if (!$btn(a)) throw new Error('toolbar missing ' + a + ' while selected');
+    if (!side.textContent.includes('notatka.txt') || !side.textContent.includes('Vault')) throw new Error('sidebar details');
+    for (const a of ['New folder', 'Upload folder', 'Upload files']) if (!$btn(a)) throw new Error('toolbar missing ' + a + ' while selected');
     tile().click();
-    await $wait(() => !document.querySelector('.sidebar') && !document.querySelector('.tile.sel'));
+    await $wait(() => !document.querySelector('.tile.sel') && ![...document.querySelectorAll('.sidebar button')].some(b => b.textContent.includes('Rename')));
+  `);
+
+  log('tags: add to file, filter by tag, remove; persisted in encrypted index');
+  await js(`
+    const tile = (n) => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes(n));
+    tile('notatka.txt').click();
+    const input = await $wait(() => document.querySelector('.sidebar .tag-input'));
+    input.focus();
+    $set(input, 'praca, Ważne');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await $wait(() => [...document.querySelectorAll('.sidebar .tag')].length === 2);
+    await $wait(() => tile('notatka.txt').querySelectorAll('.tag').length === 2);
+    tile('zdjęcie').click();
+    await $wait(() => document.querySelector('.sidebar-name')?.textContent.includes('zdjęcie'));
+    const input2 = document.querySelector('.sidebar .tag-input');
+    $set(input2, 'ważne');
+    input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    // same tag, different case -> one tag, original spelling reused
+    await $wait(() => [...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.trim() === 'Ważne'));
+    [...document.querySelectorAll('.sidebar .tag-text')].find(b => b.textContent.includes('Ważne')).click();
+    await $wait(() => document.querySelector('.crumbs .tag.active') && document.querySelectorAll('.tile').length === 2);
+    tile('zdjęcie').click();
+    await $wait(() => document.querySelector('.sidebar-name')?.textContent.includes('zdjęcie') && document.querySelector('.sidebar .tag-x'));
+    document.querySelector('.sidebar .tag-x').click();
+    await $wait(() => document.querySelectorAll('.tile').length === 1);
+    document.querySelector('.crumbs .tag.active .tag-x').click();
+    await $wait(() => document.querySelectorAll('.tile').length === 2 && !document.querySelector('.crumbs .tag.active'));
   `);
 
   log('open text in viewer');
@@ -135,42 +165,48 @@ async function main() {
 
   log('folders: create, move into, rename, delete');
   await js(`
-    await $click('Nowy folder');
-    await $wait(() => $labelInput('Nazwa folderu'));
-    $set($labelInput('Nazwa folderu'), 'Dokumenty');
-    await $click('Utwórz');
+    await $click('New folder');
+    await $wait(() => $labelInput('Folder name'));
+    $set($labelInput('Folder name'), 'Dokumenty');
+    await $click('Create');
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
     const note = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt'));
     note.click();
-    await $wait(() => $btn('Przenieś'));
-    await $click('Przenieś');
+    await $wait(() => $btn('Move'));
+    await $click('Move');
     await $wait(() => [...document.querySelectorAll('.tree-item')].find(b => b.textContent.includes('Dokumenty'))).then(b => b.click());
-    await $click('Przenieś tutaj');
+    await $click('Move here');
     await $wait(() => !document.querySelector('.modal') && ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
     const folder = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     folder.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
     [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt')).click();
-    await $click('Zmień nazwę');
-    await $wait(() => $labelInput('Nowa nazwa'));
-    $set($labelInput('Nowa nazwa'), 'plan.txt');
-    await $click('Zapisz');
+    await $click('Rename');
+    await $wait(() => $labelInput('New name'));
+    $set($labelInput('New name'), 'plan.txt');
+    await $click('Save');
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));
     [...document.querySelectorAll('.crumb')][0].click();
   `);
 
   log('logout, wrong password, then unlock');
-  await js(`document.querySelector('button[title="Wyloguj"]').click();`);
+  await js(`$btn('Sign out').click();`);
   await new Promise((r) => win.webContents.once('did-finish-load', r));
   await js(helpers);
   await js(`
     await $wait(() => document.querySelector('input[type=password]'));
+    const lp = document.querySelector('.lang-picker');
+    lp.value = 'pl'; lp.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => $btn('Odblokuj'));
+    lp.value = 'en'; lp.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => $btn('Unlock'));
     $set(document.querySelector('input[type=password]'), 'zle-haslo');
-    await $click('Odblokuj');
-    await $wait(() => document.querySelector('.error')?.textContent.includes('Nieprawidłowe hasło'));
+    await $click('Unlock');
+    await $wait(() => document.querySelector('.error')?.textContent.includes('Wrong password'));
     $set(document.querySelector('input[type=password]'), ${JSON.stringify(PASSWORD)});
-    await $click('Odblokuj');
+    await $click('Unlock');
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    if (![...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.includes('praca'))) throw new Error('tags lost after re-login');
     const f = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     f.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));
@@ -182,7 +218,7 @@ async function main() {
     [...document.querySelectorAll('.crumb')][0].click();
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
     [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty')).click();
-    await $click('Usuń');
+    await $click('Delete');
     await $wait(() => document.querySelector('.modal button.danger.solid')).then(b => b.click());
     await $wait(() => ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
   `);
@@ -205,11 +241,11 @@ async function main() {
       const input = document.querySelector('input[type=file][multiple]');
       input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
       const t = performance.now();
-      await $wait(() => document.querySelector('.uploads')?.textContent.includes('Wysłano wszystko'), 30 * 60000);
+      await $wait(() => document.querySelector('.uploads')?.textContent.includes('All uploaded'), 30 * 60000);
       const upMs = performance.now() - t;
       const tile = await $wait(() => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('duzy.bin')));
       tile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      await $click('Pobierz');
+      await $click('Download');
       const frame = await $wait(() => document.querySelector('iframe[src^="/__nk/stream/"]'));
       const url = frame.getAttribute('src').replace('?dl=1', '');
       const size = big.size;
