@@ -18,9 +18,11 @@
     "test:e2e": "npm run build && electron test/e2e.cjs"
   },
   "dependencies": {
+    "@clinth/smb3-client": "0.3.0",
     "express": "^5.1.0"
   },
   "devDependencies": {
+    "@fontsource/archivo-black": "^6.0.0",
     "@types/express": "^5.0.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",

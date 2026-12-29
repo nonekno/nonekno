@@ -1,6 +1,6 @@
-# nonekno
+# NØNEKNØ
 
-Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (tekst, obrazy, audio, wideo) w zwykłym magazynie: na dysku lokalnym lub udziale NAS, a docelowo także w S3, Dropboxie i Google Drive.
+Aplikacja webowa do przechowywania i przeglądania **zaszyfrowanych** plików (tekst, obrazy, audio, wideo) w zwykłym magazynie: w folderze lokalnym albo bezpośrednio na NAS-ie przez SMB, a docelowo także w S3, Dropboxie i Google Drive.
 
 - Pliki są szyfrowane **w przeglądarce**, w locie i porcjami. Niezaszyfrowana treść nigdy nie opuszcza komputera.
 - W magazynie nie widać nazw plików ani struktury folderów, tylko losowe identyfikatory.
@@ -44,6 +44,19 @@ docker pull ghcr.io/<właściciel>/<repo>:latest    # ostatni tag v*
 
 Nowe pakiety GHCR są domyślnie prywatne. Żeby pobierać obraz bez logowania, zmień widoczność pakietu w ustawieniach na GitHubie (Packages → Package settings).
 
+### NAS przez SMB (QNAP, Synology, Windows, Samba)
+
+W formularzu profilu wybierz **NAS / network share (SMB)** i podaj dane jak przy „Mapuj dysk sieciowy” w Windows:
+
+- folder sieciowy: `\\nas\udział\sejf` (lub `smb://nas:445/udział/sejf`), brakujący folder zostanie utworzony,
+- nazwa użytkownika i hasło do NAS, a w razie potrzeby domena lub grupa robocza.
+
+Aplikacja łączy się z NAS-em sama, przez wbudowanego klienta SMB 2/3 (NTLMv2, szyfrowanie SMB3, gdy NAS je oferuje). Nie trzeba niczego montować w systemie ani podpinać wolumenu do kontenera, więc działa to także w Container Station na QNAP-ie.
+
+Dane logowania do NAS są zapisane tylko w zaszyfrowanym profilu. Serwer dostaje je po odblokowaniu i trzyma w pamięci do końca sesji. Duże pliki są składane w `.nk-tmp` na samym NAS-ie i na koniec przenoszone na miejsce przez zmianę nazwy, bez kopiowania przez kontener.
+
+Test z prawdziwą Sambą: `NK_SMB_TEST='smb://127.0.0.1:1445/vault|user|pass' npm test`, a pełny test UI: `E2E_SMB='smb://127.0.0.1:1445/vault|user|pass|<kontener>:/shares/vault' npm run test:e2e` (instrukcja w `test/smb.test.ts`).
+
 ### Tryb deweloperski
 
 ```sh
@@ -73,7 +86,7 @@ serwer Node (Express)
   /api/profiles   zaszyfrowane profile; zmiany wymagają tokenu wyprowadzonego z hasła
   /api/mounts     sesje backendu w pamięci, wygasają bez heartbeatu
   /api/m/:mount   obiekty (GET z Range, PUT, DELETE) i wgrywanie w częściach z wznowieniem
-  backends/       interfejs Backend; na razie `local` (folder/NAS); S3, WebDAV, Dropbox i GDrive dojdą jako kolejne adaptery
+  backends/       interfejs Backend: `local` (folder), `smb` (NAS przez SMB 2/3); S3, WebDAV, Dropbox i GDrive dojdą jako kolejne adaptery
 ```
 
 Szczegóły formatu i kluczy opisuje [docs/FORMAT.md](docs/FORMAT.md).

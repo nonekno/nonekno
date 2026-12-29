@@ -1,3 +1,4 @@
+import { BRAND } from '../lib/brand';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Session } from '../lib/session';
 import { type Entry, kindOf } from '../lib/vault';
@@ -28,8 +29,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     useCallback((cb) => vault.subscribe(cb), [vault]),
     () => vault.version,
   );
-  const [folder, setFolder] = useState<string | null>(null);
-  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [route, setRoute] = useState<Route>(readRoute);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('nk-view') as 'grid' | 'list') || 'grid');
@@ -42,8 +42,9 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const dirInput = useRef<HTMLInputElement>(null);
   const uploads = useUploads(vault);
 
-  // If the current folder disappears (deleted elsewhere), go to root.
-  if (folder && !vault.get(folder)) setFolder(null);
+  // The URL can name a folder or tag that is gone (deleted, other profile): fall back.
+  const folder = route.folder && vault.get(route.folder)?.type === 'folder' ? route.folder : null;
+  const tagFilter = route.tag ? (vault.allTags().find((x) => x.tag.toLocaleLowerCase() === route.tag!.toLocaleLowerCase())?.tag ?? null) : null;
 
   const items = tagFilter ? vault.byTag(tagFilter) : vault.children(folder);
   const crumbs = vault.pathOf(folder);
@@ -54,22 +55,41 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
 
   useEffect(() => localStorage.setItem('nk-view', view), [view]);
   useEffect(() => localStorage.setItem('nk-panel', showPanel ? '1' : '0'), [showPanel]);
-  // If the shown tag no longer exists, fall back to the folder view.
-  if (tagFilter && !vault.allTags().some((x) => x.tag.toLocaleLowerCase() === tagFilter.toLocaleLowerCase())) setTagFilter(null);
+  // Browser history: every folder / tag change is a history entry, so Back and
+  // Forward (buttons, Alt+arrows, mouse) work. Only random ids go in the hash.
+  useEffect(() => {
+    const onPop = () => {
+      setRoute(readRoute());
+      setSelected(new Set());
+      setAnchor(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  useEffect(() => {
+    // Keep the URL canonical when the route fell back (no new history entry).
+    const want = routeHash({ folder, tag: tagFilter });
+    if (location.hash !== want) history.replaceState(history.state, '', want || location.pathname + location.search);
+  }, [folder, tagFilter]);
 
-  function go(id: string | null) {
-    setFolder(id);
-    setTagFilter(null);
+  function navigate(next: Route) {
+    const h = routeHash(next);
+    if (location.hash !== h) history.pushState(null, '', h || location.pathname + location.search);
+    setRoute(next);
     setSelected(new Set());
     setAnchor(null);
+  }
+
+  function go(id: string | null) {
+    navigate({ folder: id, tag: null });
   }
 
   function showTag(tag: string) {
-    setTagFilter(tag);
-    setSelected(new Set());
-    setAnchor(null);
+    navigate({ folder, tag });
     setShowPanel(true);
   }
+
+  const clearTag = () => navigate({ folder, tag: null });
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
@@ -124,7 +144,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     if (ev.key === 'Delete' && sel.length) setDialog({ k: 'delete', ids: sel });
     else if (ev.key === 'F2' && sel.length === 1) setDialog({ k: 'rename', entry: vault.get(sel[0])! });
     else if (ev.key === 'Enter' && sel.length === 1) open(vault.get(sel[0])!);
-    else if (ev.key === 'Backspace' && tagFilter) setTagFilter(null);
+    else if (ev.key === 'Backspace' && tagFilter) clearTag();
     else if (ev.key === 'Backspace' && folder) go(vault.get(folder)?.parent ?? null);
     else if (ev.key === 'a' && (ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
@@ -189,9 +209,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     <div className={'app' + (showPanel ? ' has-sidebar' : '')} tabIndex={0} onKeyDown={onKey}>
       <header className="topbar">
         <div className="brand small">
-          <Icon name="lock" size={20} />
-          <strong>nonekno</strong>
-          <span className="muted">· {session.profile.name}</span>
+          <strong className="wordmark">{BRAND}</strong>
+          <span className="profile-chip">{session.profile.name}</span>
         </div>
         <div className="spacer" />
         <span className="muted small-text">
@@ -241,7 +260,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                 <span className="tag-text">
                   <Icon name="tag" size={13} /> {tagFilter}
                 </span>
-                <button className="tag-x" title={t('nav.clearTag')} onClick={() => setTagFilter(null)}>
+                <button className="tag-x" title={t('nav.clearTag')} onClick={clearTag}>
                   <Icon name="close" size={12} />
                 </button>
               </span>
@@ -516,4 +535,25 @@ async function filesFromDrop(dt: DataTransfer): Promise<PendingFile[]> {
   };
   for (const e of entries) await walk(e, []);
   return out;
+}
+
+interface Route {
+  folder: string | null;
+  tag: string | null;
+}
+
+/** #/f/<folderId>, #/t/<tag>, #/f/<folderId>/t/<tag>; root = no hash. */
+function readRoute(): Route {
+  const m = /^#\/(?:f\/([A-Za-z0-9_-]+)\/?)?(?:t\/(.+))?$/.exec(location.hash);
+  if (!m) return { folder: null, tag: null };
+  let tag: string | null = null;
+  try {
+    tag = m[2] ? decodeURIComponent(m[2]) : null;
+  } catch {}
+  return { folder: m[1] ?? null, tag };
+}
+
+function routeHash(r: Route): string {
+  const parts = [r.folder ? `f/${r.folder}` : '', r.tag ? `t/${encodeURIComponent(r.tag)}` : ''].filter(Boolean);
+  return parts.length ? '#/' + parts.join('/') : '';
 }

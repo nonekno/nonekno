@@ -34,7 +34,7 @@ async function start() {
     height: 820,
     minWidth: 720,
     minHeight: 480,
-    title: 'nonekno',
+    title: 'NØNEKNØ',
     backgroundColor: '#0f1115',
     autoHideMenuBar: true,
     show: false,
@@ -62,17 +62,29 @@ async function start() {
   });
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools();
+    // Browser-style history keys (the app keeps the current folder in the URL).
+    if (input.type === 'keyDown' && input.alt && !input.control && !input.meta) {
+      const h = win.webContents.navigationHistory;
+      if (input.key === 'ArrowLeft' && h.canGoBack()) h.goBack();
+      if (input.key === 'ArrowRight' && h.canGoForward()) h.goForward();
+    }
   });
 
   // The page blocks unload while uploads/index writes are running; Electron would
   // otherwise silently refuse to close, so ask the user.
+  // Mouse back/forward buttons (Windows / Linux).
+  win.on('app-command', (_e, cmd) => {
+    const h = win.webContents.navigationHistory;
+    if (cmd === 'browser-backward' && h.canGoBack()) h.goBack();
+    if (cmd === 'browser-forward' && h.canGoForward()) h.goForward();
+  });
   win.webContents.on('will-prevent-unload', (e) => {
     const choice = dialog.showMessageBoxSync(win, {
       type: 'warning',
       buttons: ['Zamknij mimo to', 'Anuluj'],
       defaultId: 1,
       cancelId: 1,
-      title: 'nonekno',
+      title: 'NØNEKNØ',
       message: 'Trwa szyfrowanie i zapisywanie plików.',
       detail: 'Zamknięcie teraz przerwie wysyłanie. Pliki, których wysyłanie nie zostało zakończone, nie trafią do sejfu.',
     });
@@ -111,6 +123,6 @@ app.on('second-instance', () => {
 app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(start).catch((e) => {
-  dialog.showErrorBox('nonekno', String(e?.stack ?? e));
+  dialog.showErrorBox('NØNEKNØ', String(e?.stack ?? e));
   app.quit();
 });

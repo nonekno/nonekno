@@ -7,7 +7,31 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nonekno-e2e-'));
-const vaultDir = path.join(tmp, 'vault');
+// E2E_SMB='smb://127.0.0.1:1445/vault|user|pass|container:/shares/vault' runs everything against an SMB share;
+// the vault is inspected inside the Samba container with docker exec.
+const smb = process.env.E2E_SMB ? (([url, user, pass, inspect]) => ({ url, user, pass, inspect }))(process.env.E2E_SMB.split('|')) : null;
+const smbSub = 'e2e-' + Date.now().toString(36);
+const vaultDir = smb ? null : path.join(tmp, 'vault');
+const { execFileSync } = require('node:child_process');
+const storage = smb
+  ? (() => {
+      const [container, root] = smb.inspect.split(':');
+      const dir = root + '/' + smbSub;
+      const sh = (cmd) => execFileSync('docker', ['exec', container, 'sh', '-c', cmd], { maxBuffer: 1 << 30 });
+      return {
+        list: () => sh('cd ' + dir + ' && find . -type f | sed s,^./,,').toString().split('\n').filter(Boolean),
+        read: (rel) => sh('cat "' + dir + '/' + rel + '"'),
+        size: (rel) => Number(sh('stat -c %s "' + dir + '/' + rel + '"').toString().trim()),
+      };
+    })()
+  : {
+      list: () => {
+        const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+        return walk(vaultDir).map((f) => path.relative(vaultDir, f).split(path.sep).join('/'));
+      },
+      read: (rel) => fs.readFileSync(path.join(vaultDir, rel)),
+      size: (rel) => fs.statSync(path.join(vaultDir, rel)).size,
+    };
 process.env.NONEKNO_DATA_DIR = path.join(tmp, 'data');
 process.env.NONEKNO_WEB_DIR = path.join(__dirname, '..', 'dist', 'web');
 
@@ -52,7 +76,14 @@ async function main() {
     $set($labelInput('Profile name'), 'Testowy');
     $set($labelInput('Password'), ${JSON.stringify(PASSWORD)});
     $set($labelInput('Repeat password'), ${JSON.stringify(PASSWORD)});
-    $set($labelInput('Vault folder'), ${JSON.stringify(vaultDir)});
+    ${smb ? `
+    const sel = document.querySelector('fieldset select');
+    sel.value = 'smb'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => $labelInput('Network folder'));
+    $set($labelInput('Network folder'), ${JSON.stringify(smb.url + '/' + smbSub)});
+    $set($labelInput('Username'), ${JSON.stringify(smb.user)});
+    $set(document.querySelector('fieldset input[type=password]'), ${JSON.stringify(smb.pass)});
+    ` : `$set($labelInput('Vault folder'), ${JSON.stringify(vaultDir)});`}
     await $click('Create profile');
     await $wait(() => $btn('Upload files') || document.querySelector('.error')?.textContent);
     if (!$btn('Upload files')) throw new Error(document.querySelector('.error').textContent);
@@ -77,16 +108,14 @@ async function main() {
   log('png size', info.size);
 
   log('check storage holds no plaintext');
-  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
-  const stored = walk(vaultDir);
-  for (const f of stored) {
-    const rel = path.relative(vaultDir, f);
+  const stored = storage.list();
+  for (const rel of stored) {
     if (/zdj|notatka|png|txt/i.test(rel)) throw new Error('plaintext name in storage: ' + rel);
-    const buf = fs.readFileSync(f);
+    const buf = storage.read(rel);
     if (buf.includes(Buffer.from('zażółć')) || buf.includes(Buffer.from('notatka'))) throw new Error('plaintext content in ' + rel);
   }
-  log('stored objects:', stored.map((f) => path.relative(vaultDir, f)).join(', '));
-  if (fs.existsSync(path.join(vaultDir, '.nk-tmp')) && fs.readdirSync(path.join(vaultDir, '.nk-tmp')).length) throw new Error('staging leftovers');
+  log('stored objects:', stored.join(', '));
+  if (stored.some((r) => r.startsWith('.nk-tmp/'))) throw new Error('staging leftovers');
 
   log('select -> sidebar with actions, toolbar stays; click again -> deselect');
   await js(`
@@ -193,6 +222,13 @@ async function main() {
     const folder = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     folder.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
+    // URL follows the folder (random id only, never the name); Back / Forward work.
+    const inFolder = location.hash;
+    if (!/^#\\/f\\/[0-9a-f]+$/.test(inFolder)) throw new Error('folder not in URL: ' + inFolder);
+    history.back();
+    await $wait(() => location.hash === '' && [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    history.forward();
+    await $wait(() => location.hash === inFolder && [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
     [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('notatka.txt')).click();
     await $click('Rename');
     await $wait(() => $labelInput('New name'));
@@ -226,7 +262,7 @@ async function main() {
   `);
 
   log('delete folder with contents');
-  const before = walk(vaultDir).filter((f) => f.includes(`${path.sep}d${path.sep}`)).length;
+  const before = storage.list().filter((r) => r.startsWith('d/')).length;
   await js(`
     [...document.querySelectorAll('.crumb')][0].click();
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
@@ -236,7 +272,7 @@ async function main() {
     await $wait(() => ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
   `);
   await new Promise((r) => setTimeout(r, 500));
-  const after = walk(vaultDir).filter((f) => f.includes(`${path.sep}d${path.sep}`)).length;
+  const after = storage.list().filter((r) => r.startsWith('d/')).length;
   if (after !== before - 1) throw new Error(`expected one data object removed: ${before} -> ${after}`);
 
   const largeMb = Number(process.env.LARGE_MB || 0);
@@ -278,7 +314,7 @@ async function main() {
     `);
     const mb = res.size / 1048576;
     log(`upload ${(mb / (res.upMs / 1000)).toFixed(0)} MB/s, decrypt-stream ${(mb / (res.downMs / 1000)).toFixed(0)} MB/s, JS heap ${(res.heap / 1048576).toFixed(0)} MB, total ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    const onDisk = walk(vaultDir).map((f) => fs.statSync(f).size).sort((a, b) => b - a)[0];
+    const onDisk = storage.list().map((r) => storage.size(r)).sort((a, b) => b - a)[0];
     log(`largest object on disk: ${onDisk} bytes (plaintext ${res.size})`);
   }
 

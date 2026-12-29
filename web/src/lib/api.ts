@@ -80,7 +80,15 @@ export interface LocalBackendConfig {
   type: 'local';
   path: string;
 }
-export type BackendConfig = LocalBackendConfig;
+export interface SmbBackendConfig {
+  type: 'smb';
+  /** \\server\share\folder */
+  address: string;
+  username: string;
+  password: string;
+  domain?: string;
+}
+export type BackendConfig = LocalBackendConfig | SmbBackendConfig;
 
 export const openMount = (backend: BackendConfig) => call<{ mountId: string }>('POST', '/api/mounts', { backend });
 export const heartbeat = (ids: string[]) => call<{ alive: string[] }>('POST', '/api/mounts/heartbeat', { ids });

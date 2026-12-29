@@ -8,11 +8,13 @@ import {
   type Backend,
   type ByteRange,
   type GetResult,
+  type UploadSink,
   BackendConfigError,
   NotFoundError,
   assertValidKey,
   resolveRange,
 } from './types.js';
+import { FileSink } from './filesink.js';
 
 export interface LocalBackendConfig {
   type: 'local';
@@ -108,14 +110,13 @@ export class LocalBackend implements Backend {
     }
   }
 
-  stagingDir(): string {
-    return path.join(this.root, '.nk-tmp');
-  }
-
-  async commitStaged(stagedFile: string, key: string): Promise<void> {
-    const full = this.file(key);
-    await fs.mkdir(path.dirname(full), { recursive: true });
-    await fs.rename(stagedFile, full);
+  /** Stage uploads inside the vault folder so committing is a rename, not a copy. */
+  createUpload(id: string): Promise<UploadSink> {
+    return FileSink.create(path.join(this.root, '.nk-tmp'), id, async (staged, key) => {
+      const full = this.file(key);
+      await fs.mkdir(path.dirname(full), { recursive: true });
+      await fs.rename(staged, full);
+    });
   }
 
   async stat(key: string): Promise<{ size: number } | null> {

@@ -1,25 +1,23 @@
-import { createReadStream, createWriteStream } from 'node:fs';
-import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { type Backend, assertValidKey } from './backends/index.js';
+import { type Backend, type UploadSink, assertValidKey } from './backends/index.js';
+import { FileSink } from './backends/filesink.js';
 
 /**
  * Large (multi-GB) uploads arrive as a sequence of ciphertext parts, each
  * tagged with its byte offset, so a failed part can simply be re-sent.
- * Parts are appended to a staging file which is committed to the backend at
- * the end — by rename when the backend is a local folder, otherwise by
- * streaming it to the backend.
+ * Parts go to an UploadSink provided by the backend (staged inside the
+ * storage and committed by rename), or to a local temp file that is
+ * streamed to the backend at the end.
  */
 interface Upload {
   id: string;
   mountId: string;
-  file: string;
+  sink: UploadSink;
   size: number;
-  backend: Backend;
   lastSeen: number;
   busy: boolean;
 }
@@ -42,12 +40,11 @@ export class UploadManager {
   }
 
   async begin(mountId: string, backend: Backend): Promise<string> {
-    const dir = backend.stagingDir?.() ?? path.join(os.tmpdir(), 'nonekno-uploads');
-    await fs.mkdir(dir, { recursive: true });
     const id = randomBytes(16).toString('hex');
-    const file = path.join(dir, `${id}.part`);
-    await fs.writeFile(file, Buffer.alloc(0));
-    this.uploads.set(id, { id, mountId, file, size: 0, backend, lastSeen: Date.now(), busy: false });
+    const sink = backend.createUpload
+      ? await backend.createUpload(id)
+      : await FileSink.create(path.join(os.tmpdir(), 'nonekno-uploads'), id, (file, key) => backend.put(key, createReadStream(file)));
+    this.uploads.set(id, { id, mountId, sink, size: 0, lastSeen: Date.now(), busy: false });
     return id;
   }
 
@@ -67,22 +64,8 @@ export class UploadManager {
     }
     u.busy = true;
     try {
-      if (offset < u.size) {
-        await fs.truncate(u.file, offset);
-        u.size = offset;
-      }
-      let received = 0;
-      body.on('data', (c: Buffer) => {
-        received += c.length;
-        if (received > MAX_PART) body.destroy(new UploadError(413, 'Part too large'));
-      });
-      try {
-        await pipeline(body, createWriteStream(u.file, { flags: 'r+', start: offset }));
-      } catch (e) {
-        await fs.truncate(u.file, offset).catch(() => {});
-        throw e;
-      }
-      u.size = offset + received;
+      u.size = offset; // anything after offset is dropped, also when the part fails
+      u.size = await u.sink.append(offset, body, MAX_PART);
       return u.size;
     } finally {
       u.busy = false;
@@ -96,12 +79,7 @@ export class UploadManager {
     if (expectedSize !== u.size) throw new UploadError(409, `Size mismatch: have ${u.size}`);
     u.busy = true;
     try {
-      if (u.backend.commitStaged && u.backend.stagingDir) {
-        await u.backend.commitStaged(u.file, key);
-      } else {
-        await u.backend.put(key, createReadStream(u.file));
-        await fs.rm(u.file, { force: true });
-      }
+      await u.sink.commit(key);
       this.uploads.delete(id);
     } finally {
       u.busy = false;
@@ -112,7 +90,7 @@ export class UploadManager {
     const u = this.uploads.get(id);
     if (!u || u.mountId !== mountId) return;
     this.uploads.delete(id);
-    await fs.rm(u.file, { force: true });
+    await u.sink.abort().catch(() => {});
   }
 
   private sweep(): void {

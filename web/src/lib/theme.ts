@@ -157,7 +157,7 @@ export function themeVars(c: ThemeColors, mode: 'light' | 'dark'): Record<string
   return {
     '--bg': bg,
     '--panel': panel,
-    '--panel2': dark ? mix(c.dark, c.light, 0.09) : mix(c.light, c.dark, 0.06),
+    '--panel2': dark ? mix(c.dark, c.light, 0.1) : mix(c.light, c.dark, 0.06),
     '--line': dark ? mix(c.dark, c.light, 0.16) : mix(c.light, c.dark, 0.15),
     '--text': text,
     '--muted': ensure(dark ? mix(c.mid, c.light, 0.35) : c.mid, bg, text, 4.5),
@@ -167,8 +167,12 @@ export function themeVars(c: ThemeColors, mode: 'light' | 'dark'): Record<string
     '--on-accent': onAccent,
     '--accent-soft': alpha(accent, dark ? 0.14 : 0.12),
     '--accent-line': alpha(accent, 0.38),
-    '--sel': alpha(fill, dark ? 0.18 : 0.16),
+    '--sel': alpha(fill, dark ? 0.24 : 0.2),
     '--mid': ensure(c.mid, bg, text, 3),
+    // Solid "block" surfaces (selected profile, chips): the mid color as a fill.
+    '--mid-fill': c.mid,
+    '--on-mid': contrast(c.light, c.mid) >= contrast(c.dark, c.mid) ? c.light : c.dark,
+    '--panel3': dark ? mix(c.dark, c.light, 0.16) : mix(c.light, c.dark, 0.12),
     '--danger': DANGER[mode],
     '--warn': ensure(dark ? '#f5b942' : '#a15c00', bg, text, 4.5),
     '--k-folder': accent,

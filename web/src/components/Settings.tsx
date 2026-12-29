@@ -3,7 +3,7 @@ import type { Session } from '../lib/session';
 import type { BackendConfig } from '../lib/api';
 import { errorText, locale, useT, type Key } from '../lib/i18n';
 import { Modal } from './Dialogs';
-import { BackendFields } from './BackendFields';
+import { BackendFields, backendProblem, normalizeBackend } from './BackendFields';
 import { AppearanceSettings } from './Appearance';
 
 type Tab = 'info' | 'appearance' | 'password' | 'location' | 'delete';
@@ -64,9 +64,15 @@ function Info({ session }: { session: Session }) {
       <dt>{t('set.created')}</dt>
       <dd>{new Date(session.profile.created).toLocaleString(locale())}</dd>
       <dt>{t('set.storage')}</dt>
-      <dd>{b.type === 'local' ? t('backend.local') : b.type}</dd>
+      <dd>{b.type === 'local' ? t('backend.local') : t('backend.smb')}</dd>
       <dt>{t('set.location')}</dt>
-      <dd className="mono">{b.path}</dd>
+      <dd className="mono">{b.type === 'local' ? b.path : b.address}</dd>
+      {b.type === 'smb' && (
+        <>
+          <dt>{t('set.user')}</dt>
+          <dd className="mono">{b.domain ? `${b.domain}\\${b.username}` : b.username}</dd>
+        </>
+      )}
       <dt>{t('set.vaultId')}</dt>
       <dd className="mono">{session.config.vault.id}</dd>
       <dt>{t('set.encryption')}</dt>
@@ -133,10 +139,12 @@ function Location({ session, onDone }: { session: Session; onDone: () => void })
   const [err, setErr] = useState<string | null>(null);
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const problem = backendProblem(backend);
+    if (problem) return setErr(t(problem));
     setBusy(true);
     setErr(null);
     try {
-      await session.changeLocation({ ...backend, path: backend.path.trim() });
+      await session.changeLocation(normalizeBackend(backend));
       onDone();
     } catch (er) {
       setErr(errorText(er));

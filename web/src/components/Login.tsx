@@ -1,9 +1,9 @@
+import { BRAND } from '../lib/brand';
 import { useEffect, useState, type FormEvent } from 'react';
 import * as api from '../lib/api';
 import { Session } from '../lib/session';
 import { errorText, t as tr, useT, type Key } from '../lib/i18n';
-import { Icon } from './icons';
-import { BackendFields } from './BackendFields';
+import { BackendFields, backendProblem, normalizeBackend } from './BackendFields';
 import { LanguagePicker } from './LanguagePicker';
 import { ModeToggle } from './Appearance';
 
@@ -32,15 +32,15 @@ export function Login({ onUnlocked }: { onUnlocked: (s: Session) => void }) {
   return (
     <div className="center">
       <div className="card login">
-        <div className="brand">
-          <Icon name="lock" size={28} />
-          <div>
-            <h1>nonekno</h1>
-            <p className="muted">{t('app.tagline')}</p>
+        <div className="login-top">
+          <div className="brand">
+            <h1 className="wordmark">{BRAND}</h1>
+            <p className="tagline">{t('app.tagline')}</p>
           </div>
-          <div className="spacer" />
-          <ModeToggle />
-          <LanguagePicker compact />
+          <div className="tools">
+            <ModeToggle />
+            <LanguagePicker compact />
+          </div>
         </div>
         {error && <p className="error">{error}</p>}
         {profiles === null ? (
@@ -115,8 +115,7 @@ function Create({ onUnlocked, onError, onCancel }: { onUnlocked: (s: Session) =>
     !name.trim() ? 'create.errName'
     : password.length < 8 ? 'create.errPasswordLen'
     : password !== password2 ? 'create.errPasswordMatch'
-    : !backend.path.trim() ? 'create.errPath'
-    : null;
+    : backendProblem(backend);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -128,7 +127,7 @@ function Create({ onUnlocked, onError, onCancel }: { onUnlocked: (s: Session) =>
         await Session.create({
           name,
           password,
-          backend: { ...backend, path: backend.path.trim() },
+          backend: normalizeBackend(backend),
           vaultPassword: vaultPassword || undefined,
         }),
       );

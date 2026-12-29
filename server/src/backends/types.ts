@@ -17,11 +17,21 @@ export interface Backend {
   /** Release resources. */
   close?(): Promise<void>;
   /**
-   * Optional fast path for large uploads: a local folder where staged upload
-   * data can live, and a way to move a staged file into place without copying.
+   * Optional: where the parts of a large upload are collected. Backends that can
+   * write at an offset (local folder, SMB) stage the data in the storage itself
+   * and commit by rename, so multi-GB files are never copied twice. Without it,
+   * parts are staged in a local temp file and streamed to put() at the end.
    */
-  stagingDir?(): string;
-  commitStaged?(stagedFile: string, key: string): Promise<void>;
+  createUpload?(id: string): Promise<UploadSink>;
+}
+
+/** Destination for the parts of one chunked upload. */
+export interface UploadSink {
+  /** Write `body` at `offset` (dropping anything after it); returns the new size. */
+  append(offset: number, body: Readable, maxBytes: number): Promise<number>;
+  /** Move the finished data to `key`. */
+  commit(key: string): Promise<void>;
+  abort(): Promise<void>;
 }
 
 export interface ByteRange {
