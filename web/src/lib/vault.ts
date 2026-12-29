@@ -4,7 +4,9 @@
  *   nonekno.vault      JSON header: vault id, KDF params, master key wrapped with the password
  *   index.nkv          encrypted index: the whole folder tree, names, sizes, types, file keys
  *   index.bak.nkv      previous index (recovery)
- *   d/<xx>/<id>        encrypted file contents (NKF1); <id> is random, names are only in the index
+ *   d/<xx>/<id>        encrypted file contents (NKF1); <id> is random, names are only in the index.
+ *                      Thumbnails and video storyboards are stored the same way under their own
+ *                      random ids, so in storage they look like any other file.
  */
 import * as api from './api';
 import {
@@ -32,6 +34,7 @@ import {
   utf8,
 } from './crypto';
 import { streamUrl } from './stream';
+import { type Picture, imageThumb, mediaDuration, videoPreviews } from './media';
 import { I18nError } from './i18n';
 
 export const VAULT_HEADER = 'nonekno.vault';
@@ -61,7 +64,37 @@ export interface Entry {
   mime?: string;
   key?: string; // base64 raw file key (also wrapped in the file header)
   chunkSize?: number;
+  /** Encrypted preview image (images, videos). */
+  thumb?: PictureRef;
+  /** Videos: sprite of evenly spaced frames for the timeline hover preview. */
+  storyboard?: StoryboardRef;
+  /** Videos and audio: length in seconds. */
+  duration?: number;
+  /** Preview generation failed with this generator version (e.g. unsupported codec): don't retry. */
+  previewFailed?: number;
 }
+
+/** An encrypted image object (NKF1 under the master key) at d/<xx>/<id>. */
+export interface PictureRef {
+  id: string;
+  mime: string;
+  w: number;
+  h: number;
+}
+
+export interface StoryboardRef extends PictureRef {
+  cols: number;
+  rows: number;
+  count: number;
+  interval: number;
+  fw: number;
+  fh: number;
+}
+
+const PREVIEW_VERSION = 1;
+
+/** Generation failed on the content itself (not storage/network): worth remembering. */
+class PreviewError extends Error {}
 
 interface IndexDoc {
   format: 'nonekno-index';
@@ -148,6 +181,13 @@ export class Vault {
   private saving: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
   version = 0;
+  private closed = false;
+  // Preview generation: one job at a time, so a big folder doesn't hog CPU and bandwidth.
+  private previewJobs: Promise<void> = Promise.resolve();
+  private previewQueued = new Set<string>();
+  private previewSkip = new Set<string>(); // failed for a transient reason: retry next session
+  private previewSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  private pictureUrls = new Map<string, Promise<string>>();
 
   private constructor(
     readonly mountId: string,
@@ -214,7 +254,145 @@ export class Vault {
 
   /** Wait until every index change has been written. */
   async flush(): Promise<void> {
+    if (this.previewSaveTimer) {
+      clearTimeout(this.previewSaveTimer);
+      this.previewSaveTimer = null;
+      void this.save().catch(() => {});
+    }
     while (this.pendingSaves > 0) await this.saving.catch(() => {});
+  }
+
+  /** Stop background work and free decrypted previews (on lock). */
+  dispose(): void {
+    this.closed = true;
+    for (const p of this.pictureUrls.values()) p.then(URL.revokeObjectURL, () => {});
+    this.pictureUrls.clear();
+  }
+
+  // --- previews -------------------------------------------------------------------
+
+  /** Decrypted preview image as an object URL (cached for the session). */
+  pictureUrl(ref: PictureRef): Promise<string> {
+    let p = this.pictureUrls.get(ref.id);
+    if (!p) {
+      p = (async () => {
+        const ct = await api.getObject(this.mountId, dataKey(ref.id));
+        if (!ct) throw new VaultError('err.read', { status: 404 });
+        return URL.createObjectURL(new Blob([await decryptBuffer(this.master, ct)], { type: ref.mime }));
+      })();
+      p.catch(() => this.pictureUrls.delete(ref.id));
+      this.pictureUrls.set(ref.id, p);
+    }
+    return p;
+  }
+
+  needsPreview(e: Entry): boolean {
+    const k = kindOf(e);
+    const missing = k === 'audio' ? e.duration === undefined : (k === 'image' || k === 'video') && !e.thumb;
+    return missing && e.previewFailed !== PREVIEW_VERSION && !!e.size && !this.previewSkip.has(e.id);
+  }
+
+  /** Queue preview generation for entries that have none (files uploaded before previews existed). */
+  ensurePreviews(entries: Entry[]): void {
+    for (const e of entries) if (this.needsPreview(e)) this.queuePreview(e.id);
+  }
+
+  /** `local`: the plaintext file just uploaded — faster than reading it back through the stream. */
+  private queuePreview(id: string, local?: Blob): void {
+    if (this.previewQueued.has(id) || this.closed) return;
+    this.previewQueued.add(id);
+    this.previewJobs = this.previewJobs
+      .then(() => this.makePreviews(id, local))
+      .catch((err) => {
+        this.previewSkip.add(id);
+        console.warn('nonekno: preview failed', err);
+      })
+      .finally(() => this.previewQueued.delete(id));
+  }
+
+  private async putPicture(p: Picture): Promise<PictureRef> {
+    const id = randomId();
+    await api.putObject(this.mountId, dataKey(id), await encryptBuffer(this.master, p.data));
+    return { id, mime: p.mime, w: p.w, h: p.h };
+  }
+
+  private async makePreviews(id: string, local?: Blob): Promise<void> {
+    const e = this.doc.entries[id];
+    if (this.closed || !e || !this.needsPreview(e)) return;
+    const kind = kindOf(e);
+    const made: PictureRef[] = [];
+    if (kind === 'audio') {
+      const url = local ? URL.createObjectURL(local) : this.url(e);
+      let duration: number | null = null;
+      try {
+        duration = await mediaDuration(url);
+      } catch {
+        // unsupported format: remembered below, not retried
+      } finally {
+        if (local) URL.revokeObjectURL(url);
+      }
+      const cur = this.doc.entries[id];
+      if (!cur || this.closed) return;
+      if (duration) cur.duration = duration;
+      else cur.previewFailed = PREVIEW_VERSION;
+      this.schedulePreviewSave();
+      return;
+    }
+    try {
+      let thumb: PictureRef;
+      let storyboard: StoryboardRef | undefined;
+      let duration: number | undefined;
+      if (kind === 'image') {
+        const blob = local ?? (await (await fetch(this.url(e))).blob());
+        const pic = await imageThumb(blob).catch((err) => {
+          throw new PreviewError(String(err));
+        });
+        thumb = await this.putPicture(pic);
+        made.push(thumb);
+      } else {
+        const url = local ? URL.createObjectURL(local) : this.url(e);
+        let v;
+        try {
+          v = await videoPreviews(url).catch((err) => {
+            throw new PreviewError(String(err));
+          });
+        } finally {
+          if (local) URL.revokeObjectURL(url);
+        }
+        thumb = await this.putPicture(v.thumb);
+        made.push(thumb);
+        if (v.storyboard) {
+          const { data: _d, mime: _m, w: _w, h: _h, ...grid } = v.storyboard;
+          storyboard = { ...(await this.putPicture(v.storyboard)), ...grid };
+          made.push(storyboard);
+        }
+        duration = v.duration || undefined;
+      }
+      const cur = this.doc.entries[id];
+      if (!cur || this.closed) throw new Error('gone'); // deleted meanwhile: drop the orphans below
+      cur.thumb = thumb;
+      if (storyboard) cur.storyboard = storyboard;
+      if (duration) cur.duration = duration;
+      this.schedulePreviewSave();
+    } catch (err) {
+      for (const r of made) await api.deleteObject(this.mountId, dataKey(r.id)).catch(() => {});
+      const cur = this.doc.entries[id];
+      if (err instanceof PreviewError && cur) {
+        cur.previewFailed = PREVIEW_VERSION;
+        this.schedulePreviewSave();
+      }
+      if (!(err instanceof Error && err.message === 'gone')) throw err;
+    }
+  }
+
+  /** Previews trickle in one by one: batch their index writes. */
+  private schedulePreviewSave(): void {
+    this.changed();
+    if (this.previewSaveTimer) return;
+    this.previewSaveTimer = setTimeout(() => {
+      this.previewSaveTimer = null;
+      void this.save().catch((err) => console.warn('nonekno: saving previews failed', err));
+    }, 1500);
   }
 
   // --- queries --------------------------------------------------------------------
@@ -414,7 +592,10 @@ export class Vault {
     // Index first: a crash leaves orphaned ciphertext, never dangling entries.
     await this.save();
     for (const e of doomed.values()) {
-      if (e.type === 'file') await api.deleteObject(this.mountId, dataKey(e.id)).catch(() => {});
+      if (e.type !== 'file') continue;
+      for (const id of [e.id, e.thumb?.id, e.storyboard?.id]) {
+        if (id) await api.deleteObject(this.mountId, dataKey(id)).catch(() => {});
+      }
     }
   }
 
@@ -473,6 +654,7 @@ export class Vault {
     };
     this.doc.entries[id] = entry;
     await this.save();
+    this.queuePreview(id, file);
     return entry;
   }
 

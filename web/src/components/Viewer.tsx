@@ -3,6 +3,7 @@ import { type Entry, type Vault, kindOf } from '../lib/vault';
 import { formatBytes } from '../lib/format';
 import { Icon } from './icons';
 import { errorText, useT } from '../lib/i18n';
+import { VideoPlayer } from './VideoPlayer';
 
 export function Viewer({
   vault,
@@ -27,14 +28,16 @@ export function Viewer({
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'VIDEO' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+      // In a video the arrows seek (handled by the player); Escape in fullscreen only leaves fullscreen.
+      if (kind === 'video' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+      if (e.key === 'Escape' && document.fullscreenElement) return;
       if (e.key === 'Escape') onClose();
       else if (e.key === 'ArrowLeft' && prev) onNavigate(prev.id);
       else if (e.key === 'ArrowRight' && next) onNavigate(next.id);
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [prev, next, onClose, onNavigate]);
+  }, [prev, next, onClose, onNavigate, kind]);
 
   return (
     <div className="viewer" onClick={onClose}>
@@ -84,7 +87,7 @@ function Content({ vault, entry, onDownload }: { vault: Vault; entry: Entry; onD
     case 'image':
       return <img className="media" src={url} alt={entry.name} onError={() => setFailed(true)} />;
     case 'video':
-      return <video className="media" src={url} controls autoPlay onError={() => setFailed(true)} />;
+      return <VideoPlayer vault={vault} entry={entry} src={url} onError={() => setFailed(true)} />;
     case 'audio':
       return (
         <div className="audio-box">

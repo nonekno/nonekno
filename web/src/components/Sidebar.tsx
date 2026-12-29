@@ -3,6 +3,7 @@ import { type Entry, type Vault, kindOf } from '../lib/vault';
 import { formatBytes, formatDate } from '../lib/format';
 import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
+import { Thumb, formatDuration } from './Thumb';
 
 interface Props {
   vault: Vault;
@@ -46,9 +47,7 @@ export function Sidebar(p: Props) {
 
       {single ? (
         <>
-          <div className={'sidebar-icon k-' + kind}>
-            <Icon name={kind!} size={56} />
-          </div>
+          <Thumb vault={vault} entry={single} size={56} className="sidebar-icon" />
           <div className="sidebar-name">{single.name}</div>
           <dl className="info">
             <dt>{t('side.type')}</dt>
@@ -60,6 +59,12 @@ export function Sidebar(p: Props) {
               <>
                 <dt>{t('side.size')}</dt>
                 <dd>{formatBytes(single.size ?? 0)}</dd>
+                {single.duration ? (
+                  <>
+                    <dt>{t('side.duration')}</dt>
+                    <dd>{formatDuration(single.duration)}</dd>
+                  </>
+                ) : null}
               </>
             ) : (
               <>

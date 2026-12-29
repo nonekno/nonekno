@@ -68,12 +68,25 @@ Porcja *i*: `AES-256-GCM(fileKey, nonce_i, jawne[i·C … (i+1)·C))`, czyli szy
     "<id>": { "id": "<id>", "type": "folder", "name": "Zdjęcia", "parent": null, "mtime": 0 },
     "<id>": { "id": "<id>", "type": "file", "name": "a.mp4", "parent": "<id folderu>", "mtime": 0,
               "size": 123, "mime": "video/mp4", "key": "<b64 klucz pliku>", "chunkSize": 65536,
-              "tags": ["wakacje", "2025"] }
+              "tags": ["wakacje", "2025"],
+              "duration": 754.2,
+              "thumb": { "id": "<id>", "mime": "image/webp", "w": 320, "h": 180 },
+              "storyboard": { "id": "<id>", "mime": "image/webp", "w": 1600, "h": 900,
+                              "cols": 10, "rows": 10, "count": 100, "interval": 7.54, "fw": 160, "fh": 90 } }
   }
 }
 ```
 
 Pole `tags` jest opcjonalne (dowolna lista etykiet, wielkość liter nie ma znaczenia przy porównywaniu). Jak cały indeks, tagi są zaszyfrowane i nie są widoczne w magazynie.
+Podglądy (opcjonalne, dla obrazów i wideo) powstają w przeglądarce z niezaszyfrowanego pliku, zanim cokolwiek trafi do magazynu:
+
+- `thumb`: miniatura, najdłuższy bok 320 px (WebP, a gdy przeglądarka nie koduje WebP, to JPEG). Dla wideo to klatka z ok. 10% długości (najdalej z 30. sekundy).
+- `storyboard` (tylko wideo): jeden obraz z siatką `cols` × `rows` klatek o rozmiarze `fw` × `fh`. Klatka `i` pokazuje chwilę `i × interval` s. Klatek jest najwyżej 100, a odstęp wynosi co najmniej 2 s. Służy do podglądu po najechaniu na oś czasu.
+- `duration`: długość wideo w sekundach.
+
+Oba obrazy są zwykłymi obiektami NKF1 zaszyfrowanymi pod kluczem głównym, z własnym losowym kluczem pliku w nagłówku, zapisanymi pod `d/<xx>/<id>` z losowym `id`. W magazynie nie da się ich odróżnić od innych plików. Usunięcie pliku usuwa też jego podglądy.
+Pliki wgrane bez podglądów (np. przed wprowadzeniem tej funkcji) dostają je w tle przy przeglądaniu folderu, odczytywane przez deszyfrujący strumień. `previewFailed` (numer wersji generatora) oznacza, że podgląd nie dał się zrobić, np. przez nieobsługiwany kodek, więc próba nie będzie powtarzana.
+
 Klucz pliku jest zapisany w indeksie (otwarcie pliku nie wymaga wtedy dodatkowego zapytania), a także w nagłówku pliku (do odzyskiwania).
 Przed zapisem nowego indeksu poprzednia wersja trafia do `index.bak.nkv`, a lokalny backend zapisuje pliki atomowo (plik tymczasowy, potem rename).
 

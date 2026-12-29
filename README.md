@@ -7,6 +7,8 @@ A web app for storing and browsing **encrypted** files (text, images, audio, vid
 - Files are encrypted **in the browser**, on the fly and in chunks. Unencrypted content never leaves your computer.
 - The storage shows no file names or folder structure, only random identifiers.
 - Opened files are decrypted as a stream by a Service Worker: video and audio can be seeked, and a multi-gigabyte file is never loaded into memory whole.
+- Images and videos get thumbnails, and videos a storyboard for the timeline hover preview. Both are made in the browser at upload time and stored encrypted like any other file. Older files get theirs in the background.
+- Video player with YouTube-style controls: frame preview when hovering the timeline, click the left / right part of the picture to skip 10 s back / forward, the middle to play / pause, keys Space/K, ←/→, J/L, M, F.
 - Files and folders can carry tags (encrypted too), and the vault can be browsed by tag.
 - Themes built from 4 colors (default: `#e9d9ca`, `#4d6080`, `#c2081d`, `#141414`), several presets and a custom theme. Light, dark or system mode.
 - UI in English (default) and Polish. Languages are added in `web/src/lib/i18n.ts`.
@@ -102,7 +104,6 @@ The file format and key hierarchy are described in [docs/FORMAT.md](docs/FORMAT.
 
 ## Roadmap
 
-- [ ] encrypted thumbnails (images and video)
 - [ ] backends: S3 and compatible, WebDAV, Dropbox, Google Drive
 - [ ] desktop installer (electron-builder)
 - [ ] merging concurrent index changes

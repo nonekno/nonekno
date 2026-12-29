@@ -175,6 +175,7 @@ export class Session {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.vault.dispose();
     await this.vault.flush();
     clearInterval(this.hb);
     window.removeEventListener('pagehide', this.onUnload);

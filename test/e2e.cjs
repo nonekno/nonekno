@@ -205,6 +205,105 @@ async function main() {
     $q('.viewer-bar .icon-btn').click();
   `);
 
+  log('previews: image thumbnail, video thumbnail + storyboard (encrypted), player hover preview and click-to-seek');
+  const pv = await js(`
+    const tileOf = (n) => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes(n));
+    const imgThumb = await $wait(() => { const i = tileOf('zdjęcie')?.querySelector('img.thumb'); return i?.complete && i.naturalWidth && i; }, 30000);
+    if (Math.max(imgThumb.naturalWidth, imgThumb.naturalHeight) !== 320) throw new Error('image thumb size ' + imgThumb.naturalWidth);
+
+    // Record a 6 s clip: second s is filled with COLORS[s] (MediaRecorder WebM has no duration in its header).
+    const COLORS = [[229, 57, 53], [67, 160, 71], [30, 136, 229], [253, 216, 53], [142, 36, 170], [0, 172, 193], [251, 140, 0]];
+    const c = document.createElement('canvas'); c.width = 320; c.height = 180;
+    const ctx = c.getContext('2d');
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm;codecs=vp8' });
+    const chunks = []; rec.ondataavailable = (e) => chunks.push(e.data);
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const s = Math.min(6, Math.floor((performance.now() - t0) / 1000));
+      ctx.fillStyle = 'rgb(' + COLORS[s] + ')'; ctx.fillRect(0, 0, 320, 180);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 80px sans-serif'; ctx.fillText(String(s), 135, 120);
+    }, 20);
+    rec.start(200);
+    await new Promise((r) => setTimeout(r, 6300));
+    await new Promise((r) => { rec.onstop = r; rec.stop(); });
+    clearInterval(timer);
+    const dt = new DataTransfer(); dt.items.add(new File(chunks, 'film.webm', { type: 'video/webm' }));
+    const input = document.querySelector('input[type=file][multiple]');
+    input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const near = (px, rgb, tol = 60) => Math.abs(px[0] - rgb[0]) < tol && Math.abs(px[1] - rgb[1]) < tol && Math.abs(px[2] - rgb[2]) < tol;
+    const sample = async (src, x, y) => {
+      const im = new Image(); im.src = src; await im.decode();
+      const k = document.createElement('canvas'); k.width = im.naturalWidth; k.height = im.naturalHeight;
+      const kc = k.getContext('2d'); kc.drawImage(im, 0, 0); return [...kc.getImageData(x, y, 1, 1).data];
+    };
+    const vThumb = await $wait(() => { const i = tileOf('film.webm')?.querySelector('img.thumb'); return i?.complete && i.naturalWidth && i; }, 90000);
+    const badge = await $wait(() => { const b = tileOf('film.webm').querySelector('.thumb-badge')?.textContent; return /0:0[5-7]/.test(b ?? '') && b; }, 30000);
+    // Thumbnail is the frame ~10% in -> second 0.
+    const tpx = await sample(vThumb.src, 8, 8);
+    if (!near(tpx, COLORS[0])) throw new Error('video thumb pixel ' + tpx);
+
+    // Player
+    tileOf('film.webm').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const v = await $wait(() => document.querySelector('.player video'));
+    await $wait(() => v.readyState >= 2);
+    v.pause();
+    const seekWait = (t) => new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = t; });
+    await seekWait(1.5);
+    const hit = $q('.player-hit').getBoundingClientRect();
+    const clickAt = (f) => $q('.player-hit').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: hit.left + hit.width * f, clientY: hit.top + hit.height / 2 }));
+    clickAt(0.92); // right part: +10 s, clamped to the end
+    await $wait(() => v.currentTime > 5);
+    const afterRight = v.currentTime;
+    await $wait(() => document.querySelector('.skip-flash.right'));
+    clickAt(0.05); // left part: -10 s, clamped to 0
+    await $wait(() => v.currentTime < 0.5);
+    const wasPaused = v.paused;
+    clickAt(0.5); // middle: play / pause
+    await $wait(() => v.paused !== wasPaused);
+    v.pause();
+
+    // Hover the timeline at 50%: preview frame from the storyboard.
+    const bar = $q('.pbar').getBoundingClientRect();
+    $q('.pbar').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: bar.left + bar.width * 0.5, clientY: bar.top + 5 }));
+    const frame = await $wait(() => $q('.pv-frame'), 20000);
+    const label = $q('.pv-time').textContent;
+    const sbSrc = frame.style.backgroundImage.slice(5, -2);
+    // Storyboard frame i is second 2*i: frame 0 -> COLORS[0], frame 1 -> COLORS[2], frame 2 -> COLORS[4].
+    const fw = parseInt(frame.style.width), fh = parseInt(frame.style.height);
+    const s0 = await sample(sbSrc, 6, 6), s1 = await sample(sbSrc, fw + 6, 6), s2 = await sample(sbSrc, 2 * fw + 6, 6);
+    if (!near(s0, COLORS[0]) || !near(s1, COLORS[2]) || !near(s2, COLORS[4])) throw new Error('storyboard pixels ' + [s0, s1, s2].join(' | '));
+    $q('.viewer-bar .icon-btn').click();
+
+    // Audio: length read from the file at upload, shown on the tile.
+    const sr = 8000, secs = 3.5, n = sr * secs;
+    const wav = new DataView(new ArrayBuffer(44 + n * 2));
+    const str = (o, t) => [...t].forEach((ch, i) => wav.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, 'RIFF'); wav.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+    wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, sr, true); wav.setUint32(28, sr * 2, true);
+    wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); str(36, 'data'); wav.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) wav.setInt16(44 + i * 2, Math.sin(i / sr * 2 * Math.PI * 440) * 8000, true);
+    const dta = new DataTransfer(); dta.items.add(new File([wav.buffer], 'dzwiek.wav', { type: 'audio/wav' }));
+    input.files = dta.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    const audioBadge = await $wait(() => tileOf('dzwiek.wav')?.querySelector('.thumb-badge')?.textContent, 30000);
+    if (audioBadge !== '0:03') throw new Error('audio length badge ' + audioBadge);
+
+    // Files whose previews could not be stored (transient storage error) get them later, in the
+    // background, from the decrypting stream — the same path as files uploaded before previews existed.
+    const realFetch = window.fetch;
+    window.fetch = (u, o) => (o?.method === 'PUT' && String(u).includes('key=d%2F') ? Promise.reject(new TypeError('offline')) : realFetch(u, o));
+    const dt2 = new DataTransfer();
+    dt2.items.add(new File([window.__png], 'stare.png', { type: 'image/png' }));
+    dt2.items.add(new File(chunks, 'stare.webm', { type: 'video/webm' }));
+    input.files = dt2.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => tileOf('stare.png') && tileOf('stare.webm'), 30000);
+    await new Promise((r) => setTimeout(r, 3000));
+    if (tileOf('stare.png').querySelector('img.thumb') || tileOf('stare.webm').querySelector('img.thumb')) throw new Error('previews despite failing storage');
+    window.fetch = realFetch;
+    return { audioBadge, badge, label, afterRight: afterRight.toFixed(2), frame: fw + 'x' + fh, pos: frame.style.backgroundPosition };
+  `);
+  log('video previews ok:', JSON.stringify(pv));
+
   log('folders: create, move into, rename, delete');
   await js(`
     await $click('New folder');
@@ -256,6 +355,13 @@ async function main() {
     await $click('Unlock');
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
     if (![...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.includes('praca'))) throw new Error('tags lost after re-login');
+    // Previews persisted in the encrypted index, and the missing ones are filled in from the stream.
+    const tileOf = (n) => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes(n));
+    for (const n of ['zdjęcie', 'film.webm', 'stare.png', 'stare.webm']) {
+      await $wait(() => { const i = tileOf(n)?.querySelector('img.thumb'); return i?.complete && i.naturalWidth; }, 90000);
+    }
+    await $wait(() => /0:0[5-7]/.test(tileOf('stare.webm').querySelector('.thumb-badge')?.textContent ?? ''), 30000);
+    await new Promise((r) => setTimeout(r, 2500)); // batched index write
     const f = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     f.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('plan.txt')));

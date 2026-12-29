@@ -5,6 +5,7 @@ import { type Entry, kindOf } from '../lib/vault';
 import { errorText, useT } from '../lib/i18n';
 import { Icon } from './icons';
 import { Viewer } from './Viewer';
+import { Thumb } from './Thumb';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
@@ -54,6 +55,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const target = folder;
 
   useEffect(() => localStorage.setItem('nk-view', view), [view]);
+  // Files uploaded before previews existed get them in the background, folder by folder.
+  useEffect(() => vault.ensurePreviews(items));
   useEffect(() => localStorage.setItem('nk-panel', showPanel ? '1' : '0'), [showPanel]);
   // Browser history: every folder / tag change is a history entry, so Back and
   // Forward (buttons, Alt+arrows, mouse) work. Only random ids go in the hash.
@@ -333,9 +336,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                   {...folderDnD(e)}
                   title={e.name}
                 >
-                  <div className={'tile-icon k-' + kindOf(e)}>
-                    <Icon name={kindOf(e)} size={42} />
-                  </div>
+                  <Thumb vault={vault} entry={e} size={42} className="tile-icon" />
                   <div className="tile-name">{e.name}</div>
                   <div className="tile-meta muted">
                     {e.type === 'folder' ? t('browser.items', { n: vault.children(e.id).length }) : formatBytes(e.size ?? 0)}
@@ -366,9 +367,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                     {...folderDnD(e)}
                   >
                     <td>
-                      <span className={'k-' + kindOf(e)}>
-                        <Icon name={kindOf(e)} />
-                      </span>{' '}
+                      <Thumb vault={vault} entry={e} size={18} className="row-icon" />{' '}
                       {e.name}
                     </td>
                     <td>{tagChips(e, 4)}</td>

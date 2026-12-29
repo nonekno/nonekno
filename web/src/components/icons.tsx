@@ -1,6 +1,14 @@
 import type { Kind } from '../lib/vault';
 
 const P: Record<string, string> = {
+  play: 'M7 5l12 7-12 7z',
+  pause: 'M8 5v14M16 5v14',
+  volume: 'M4 9h4l5-4v14l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
+  mute: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5M22 9.5l-5 5',
+  fullscreen: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  exitFullscreen: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5',
+  rewind: 'M11 7l-6 5 6 5zM19 7l-6 5 6 5z',
+  forward: 'M13 7l6 5-6 5zM5 7l6 5-6 5z',
   lock: 'M6 10V7a6 6 0 0 1 12 0v3M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z',
   folder: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
   file: 'M6 3h8l5 5v13H6zM14 3v5h5',
@@ -32,10 +40,11 @@ const P: Record<string, string> = {
   moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
 };
 
-export function Icon({ name, size = 18 }: { name: keyof typeof P | Kind; size?: number }) {
+/** `filled`: solid shape (play, rewind, forward) instead of an outline. */
+export function Icon({ name, size = 18, filled }: { name: keyof typeof P | Kind; size?: number; filled?: boolean }) {
   const d = P[name === 'other' ? 'file' : name] ?? P.file;
   return (
-    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
     </svg>
   );
