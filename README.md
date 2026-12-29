@@ -30,6 +30,17 @@ Useful additions to the command:
 
 The browser only allows the app's cryptography on `localhost` or over **HTTPS**. To use it from other devices (e.g. the container runs on a NAS), publish the port on the network (`-p 8787:8787`) and put a TLS reverse proxy in front of it — see [Container](#container-cloud-nas).
 
+On a NAS or server reachable from other devices, add the password prompt in front of the app:
+
+```sh
+docker run -d --name nonekno --restart unless-stopped \
+  -p 8787:8787 -v nonekno-data:/data \
+  -e NONEKNO_BASIC_AUTH='user:long-password' \
+  ghcr.io/nonekno/nonekno:latest
+```
+
+The browser asks for this user and password before showing anything, even the profile list, so nobody else can download the encrypted profiles to guess passwords offline. Keep the single quotes (special characters in the password are then safe); the user is everything before the first `:`. Basic auth sends the password with every request, so expose the app **only through HTTPS**.
+
 ## Running
 
 ### Desktop (Windows/macOS/Linux, Electron)
@@ -84,6 +95,22 @@ npm run dev          # server :8787 + Vite :5173 (open http://localhost:5173)
 npm test             # crypto and server tests
 npm run test:e2e     # full UI test in Chromium (Electron); LARGE_MB=1024 adds a 1 GB file test
 ```
+
+## Decrypting a whole vault offline
+
+To get everything out of a vault without the app (export, migration, or just peace of mind), decrypt it into a plain folder tree:
+
+```sh
+git clone https://github.com/nonekno/nonekno.git && cd nonekno
+npm install
+npm run decrypt -- /path/to/vault /path/to/output
+```
+
+- The password is asked for (hidden), or taken from `NONEKNO_PASSWORD`.
+- The vault must be reachable as a folder (local disk, a mounted NAS share, a copy).
+- Folders, names and modification times are restored. Names that aren't valid on the current OS are adjusted, and duplicates get ` (2)`, ` (3)`…
+- Files already present in the output with the right size are skipped, so an interrupted run can just be started again.
+- Nothing is sent anywhere: the tool reads the vault folder and writes the output, using the same crypto code as the app.
 
 ## Server environment variables
 

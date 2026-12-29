@@ -439,6 +439,35 @@ async function main() {
     log(`largest object on disk: ${onDisk} bytes (plaintext ${res.size})`);
   }
 
+  if (vaultDir) {
+    log('offline decrypt tool: npm run decrypt -- <vault> <out> decrypts the vault the app wrote');
+    const stats = await js(`const m = /(\\d+) files? · (\\d+) folders?/.exec(document.body.innerText); return m && { files: +m[1], folders: +m[2] };`);
+    if (!stats) throw new Error('vault stats not found in the top bar');
+    const tsx = path.join(__dirname, '..', 'node_modules', 'tsx', 'dist', 'cli.mjs');
+    const tool = path.join(__dirname, '..', 'tools', 'decrypt.ts');
+    const out = path.join(tmp, 'decrypted');
+    const run = (pw) => require('node:child_process').spawnSync(process.env.NODE || 'node', [tsx, tool, vaultDir, out], {
+      env: { ...process.env, NONEKNO_PASSWORD: pw, ELECTRON_RUN_AS_NODE: '' }, encoding: 'utf8',
+    });
+    let r = run('wrong password');
+    if (r.status !== 1 || !r.stderr.includes('Wrong password')) throw new Error('wrong password not refused: ' + r.status + r.stderr);
+    r = run(PASSWORD);
+    if (r.status !== 0) throw new Error('decrypt failed: ' + r.stdout + r.stderr);
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? [{ dir: true, p: path.join(d, x.name) }, ...walk(path.join(d, x.name))] : [{ dir: false, p: path.join(d, x.name) }]));
+    const all = walk(out);
+    const files = all.filter((x) => !x.dir);
+    const folders = all.filter((x) => x.dir);
+    if (files.length !== stats.files || folders.length !== stats.folders) throw new Error(`decrypted ${files.length} files / ${folders.length} folders, vault has ${stats.files} / ${stats.folders}`);
+    const photo = files.find((f) => path.basename(f.p) === 'zdjęcie tajne.png');
+    if (!photo) throw new Error('zdjęcie tajne.png not decrypted: ' + files.map((f) => path.relative(out, f.p)).join(', '));
+    const photoSha = require('node:crypto').createHash('sha256').update(fs.readFileSync(photo.p)).digest('hex');
+    if (photoSha !== info.sha) throw new Error('decrypted photo differs from the uploaded one');
+    if (files.some((f) => f.p.endsWith('.nk-partial'))) throw new Error('partial file left behind');
+    r = run(PASSWORD); // second run: everything already there
+    if (r.status !== 0 || !r.stdout.includes(`${stats.files} skipped`)) throw new Error('rerun did not skip: ' + r.stdout);
+    log(`decrypt tool ok: ${files.length} files, ${folders.length} folders, rerun skips all`);
+  }
+
   log('auto-lock: NONEKNO_IDLE_TIMEOUT (here 3 s); activity keeps the vault open, idleness locks it');
   process.env.NONEKNO_IDLE_TIMEOUT = '0.05';
   const idle = await startServer({ host: '127.0.0.1', port: 0 });
