@@ -239,7 +239,7 @@ async function main() {
   `);
 
   log('logout, wrong password, then unlock');
-  await js(`$btn('Sign out').click();`);
+  await js(`$btn('Lock').click();`);
   await new Promise((r) => win.webContents.once('did-finish-load', r));
   await js(helpers);
   await js(`

@@ -187,6 +187,20 @@ export function applyTheme(): void {
   for (const [k, v] of Object.entries(themeVars(currentColors(), mode))) root.style.setProperty(k, v);
   root.style.colorScheme = mode;
   root.dataset.mode = mode;
+  setFavicon(currentColors().accent);
+}
+
+/** Tab icon: a padlock in the theme's primary (accent) color. */
+function setFavicon(color: string): void {
+  const c = encodeURIComponent(color);
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect x='3' y='10' width='18' height='12' rx='2' fill='${c}'/><path d='M7 10V7a5 5 0 0 1 10 0v3' stroke='${c}' stroke-width='2.5' fill='none'/></svg>`;
+  let link = document.querySelector<HTMLLinkElement>('link[rel=icon]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = 'data:image/svg+xml,' + svg.replace(/</g, '%3C').replace(/>/g, '%3E');
 }
 
 media.addEventListener('change', () => {
