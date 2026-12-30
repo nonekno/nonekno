@@ -452,12 +452,29 @@ async function main() {
     // All done: the panel closes with its button.
     document.querySelector('.uploads [title="Close"]').click();
     await $wait(() => !document.querySelector('.uploads'));
+    // Drag & drop a selected file into a folder: the selection goes, the URL is the folder's again.
+    const tileNamed = (n) => [...document.querySelectorAll('.tile')].find(t => t.textContent.includes(n));
+    const dragTo = (src, dst) => {
+      const dt = new DataTransfer();
+      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    };
+    tileNamed('zdjęcie tajne.png').click();
+    await $wait(() => location.hash.startsWith('#/s/'));
+    dragTo(tileNamed('zdjęcie tajne.png'), tileNamed('Dokumenty'));
+    await $wait(() => !tileNamed('zdjęcie tajne.png') && location.hash === '' && !document.querySelector('.tile.sel'));
     const folder = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     folder.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
     // URL follows the folder (random id only, never the name); Back / Forward work.
     const inFolder = location.hash;
     if (!/^#\\/f\\/[0-9a-f]+$/.test(inFolder)) throw new Error('folder not in URL: ' + inFolder);
+    // ...and back out onto the top-folder crumb.
+    tileNamed('zdjęcie tajne.png').click();
+    await $wait(() => location.hash.startsWith(inFolder + '/s/'));
+    dragTo(tileNamed('zdjęcie tajne.png'), document.querySelector('.crumb'));
+    await $wait(() => !tileNamed('zdjęcie tajne.png') && location.hash === inFolder && !document.querySelector('.tile.sel'));
     history.back();
     await $wait(() => location.hash === '' && [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
     history.forward();

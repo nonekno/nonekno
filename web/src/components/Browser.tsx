@@ -256,7 +256,12 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     const own = ev.dataTransfer.getData(DRAG_TYPE);
     if (own) {
       const ids = (JSON.parse(own) as string[]).filter((id) => id !== to);
-      if (ids.length) await run(() => vault.move(ids, to));
+      if (ids.length) {
+        await run(() => vault.move(ids, to));
+        // The moved items left this folder: drop the selection, so the URL is the folder's again.
+        setSelected(new Set());
+        setAnchor(null);
+      }
       return;
     }
     const pending = await filesFromDrop(ev.dataTransfer);
