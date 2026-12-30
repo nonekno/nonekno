@@ -235,6 +235,11 @@ button.tag:hover:not(:disabled), .tag.active { background: var(--accent-fill); c
 .tag-x:hover:not(:disabled) { opacity: 1; background: rgba(0, 0, 0, 0.15); }
 .tag.active .tag-text { cursor: default; }
 .tag-input { padding: 7px 10px; font-size: 13px; }
+.tag-suggest { list-style: none; margin: -2px 0 0; padding: 4px; background: var(--panel2); border-radius: 12px; display: flex; flex-direction: column; gap: 1px; }
+.tag-suggest li { padding: 5px 9px; border-radius: 8px; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-suggest li.on { background: var(--accent-soft); color: var(--accent); }
+.tag-suggest .tag-k { margin-right: 5px; }
+.tag-suggest .tag-v { padding: 0 6px; }
 
 /* --- toolbar extras --- */
 .icon-btn.toggle.on, .icon-btn.toggle.on:hover:not(:disabled) { color: var(--accent); background: var(--panel); }

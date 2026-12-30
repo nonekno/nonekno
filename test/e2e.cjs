@@ -171,6 +171,20 @@ async function main() {
     if (document.querySelectorAll('.sidebar .tag').length !== tagCount) throw new Error('a tag was added without Enter');
     if (input2.value !== 'nowy, inny,') throw new Error('typed text lost: ' + input2.value);
     $set(input2, '');
+    // Suggestions follow the fragment being typed; ↓ then Enter adds the highlighted one.
+    input2.focus();
+    input2.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); // the test window may be unfocused
+    $set(input2, 'PRA');
+    const sugg = await $wait(() => document.querySelector('.sidebar .tag-suggest'));
+    const shown = [...sugg.querySelectorAll('li')].map(li => li.textContent).join('|');
+    if (shown !== 'praca') throw new Error('suggestions for PRA: ' + shown);
+    input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await $wait(() => sugg.querySelector('li.on'));
+    input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await $wait(() => [...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.trim() === 'praca') && input2.value === '');
+    [...document.querySelectorAll('.sidebar .tag')].find(t => t.textContent.trim() === 'praca').querySelector('.tag-x').click();
+    await $wait(() => document.querySelectorAll('.sidebar .tag').length === tagCount);
+    input2.blur();
     // Clicking a tag puts "[tag]" at the start of the search phrase; clicking it again removes it.
     const search = document.querySelector('.search input');
     [...document.querySelectorAll('.sidebar .tag-text')].find(b => b.textContent.includes('Ważne')).click();

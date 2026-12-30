@@ -1,10 +1,11 @@
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { type Entry, type Vault, kindOf, sortTags } from '../lib/vault';
 import { formatBytes, formatDate } from '../lib/format';
 import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 import { Thumb, formatDuration } from './Thumb';
 import { TagLabel, splitTag } from './TagLabel';
+import { replaceFragment, suggestTags } from '../lib/tags';
 
 interface Props {
   vault: Vault;
@@ -260,11 +261,18 @@ function TagEditor({
   onTagClick: (tag: string) => void;
 }) {
   const t = useT();
-  const listId = useId();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const have = new Set(tags.map((x) => x.toLocaleLowerCase()));
-  const suggestions = vault.allTags().filter((x) => !have.has(x.tag.toLocaleLowerCase()));
+  const [focused, setFocused] = useState(false);
+  /** Highlighted suggestion (arrow keys), -1 = none: Enter then adds what was typed. */
+  const [hi, setHi] = useState(-1);
+  const suggestions = focused ? suggestTags(vault.allTags().map((x) => x.tag), text, tags) : [];
+  const edit = (v: string) => {
+    setText(v);
+    setHi(-1);
+  };
+  /** Picking a suggestion (click, or Enter on the highlighted one) adds it with what was typed before it. */
+  const pick = (tag: string) => void commit(replaceFragment(text, tag));
 
   const commit = async (raw: string) => {
     const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
@@ -272,7 +280,7 @@ function TagEditor({
     setError(null);
     try {
       await onAdd(parts);
-      setText('');
+      edit('');
     } catch (e) {
       setError(errorText(e));
     }
@@ -282,14 +290,29 @@ function TagEditor({
     e.stopPropagation(); // keep Delete/Backspace/Enter away from the file browser shortcuts
     // Only Enter adds (several at once when separated by commas); typing, picking a
     // suggestion or leaving the field never does.
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'ArrowDown' && suggestions.length) {
       e.preventDefault();
-      void commit(text);
+      setHi((hi + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp' && suggestions.length) {
+      e.preventDefault();
+      setHi(hi <= 0 ? suggestions.length - 1 : hi - 1);
+    } else if (e.key === 'Tab' && suggestions.length) {
+      // Complete the fragment without adding it yet.
+      e.preventDefault();
+      edit(replaceFragment(text, suggestions[Math.max(0, hi)]));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (hi >= 0 && suggestions[hi]) pick(suggestions[hi]);
+      else void commit(text);
     } else if (e.key === 'Backspace' && !text && tags.length) {
       void onRemove(tags[tags.length - 1]);
     } else if (e.key === 'Escape') {
-      setText('');
-      (e.target as HTMLInputElement).blur();
+      if (hi >= 0) setHi(-1);
+      else {
+        edit('');
+        (e.target as HTMLInputElement).blur();
+      }
     }
   };
 
@@ -314,15 +337,37 @@ function TagEditor({
         className="tag-input"
         placeholder={t('side.addTag')}
         value={text}
-        list={listId}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => edit(e.target.value)}
         onKeyDown={onKey}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          setHi(-1);
+        }}
+        role="combobox"
+        aria-expanded={suggestions.length > 0}
+        aria-autocomplete="list"
       />
-      <datalist id={listId}>
-        {suggestions.map((s) => (
-          <option key={s.tag} value={s.tag} />
-        ))}
-      </datalist>
+      {suggestions.length > 0 && (
+        <ul className="tag-suggest" role="listbox">
+          {suggestions.map((s, i) => (
+            <li
+              key={s}
+              role="option"
+              aria-selected={i === hi}
+              className={i === hi ? 'on' : ''}
+              // mousedown, not click: keep the focus in the input
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(s);
+              }}
+              onMouseEnter={() => setHi(i)}
+            >
+              <TagLabel tag={s} />
+            </li>
+          ))}
+        </ul>
+      )}
       {error ? <p className="error">{error}</p> : <p className="hint">{t('side.addTagHint')}</p>}
     </div>
   );
