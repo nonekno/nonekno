@@ -69,6 +69,7 @@ Porcja *i*: `AES-256-GCM(fileKey, nonce_i, jawne[i·C … (i+1)·C))`, czyli szy
     "<id>": { "id": "<id>", "type": "file", "name": "a.mp4", "parent": "<id folderu>", "mtime": 0,
               "size": 123, "mime": "video/mp4", "key": "<b64 klucz pliku>", "chunkSize": 65536,
               "tags": ["wakacje", "2025"],
+              "md5": "<32 hex>", "uploadName": "a.mp4", "reads": 3,
               "duration": 754.2,
               "thumb": { "id": "<id>", "mime": "image/webp", "w": 320, "h": 180 },
               "storyboard": { "id": "<id>", "mime": "image/webp", "w": 1600, "h": 900,
@@ -78,6 +79,11 @@ Porcja *i*: `AES-256-GCM(fileKey, nonce_i, jawne[i·C … (i+1)·C))`, czyli szy
 ```
 
 Pole `tags` jest opcjonalne (dowolna lista etykiet, wielkość liter nie ma znaczenia przy porównywaniu). Jak cały indeks, tagi są zaszyfrowane i nie są widoczne w magazynie.
+Pozostałe pola pliku, wszystkie opcjonalne:
+
+- `md5`: MD5 jawnej treści (hex), liczony w przeglądarce przy wgrywaniu. Dla plików wgranych wcześniej liczony na żądanie.
+- `uploadName`: nazwa pliku przy wgraniu (`name` może się później zmienić).
+- `reads`: ile razy plik otwarto w podglądzie lub pobrano.
 Podglądy (opcjonalne, dla obrazów i wideo) powstają w przeglądarce z niezaszyfrowanego pliku, zanim cokolwiek trafi do magazynu:
 
 - `thumb`: miniatura, najdłuższy bok 320 px (WebP, a gdy przeglądarka nie koduje WebP, to JPEG). Dla wideo to klatka z ok. 10% długości (najdalej z 30. sekundy).

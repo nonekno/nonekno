@@ -83,6 +83,8 @@ export interface Entry {
   md5?: string;
   /** The file's name when it was uploaded (it may be renamed since). */
   uploadName?: string;
+  /** How many times the file was opened in the viewer or downloaded. */
+  reads?: number;
   /** Preview generation failed with this generator version (e.g. unsupported codec): don't retry. */
   previewFailed?: number;
 }
@@ -479,14 +481,22 @@ export class Vault {
     }
   }
 
-  /** Previews trickle in one by one: batch their index writes. */
+  /** Previews trickle in one by one, read counts with every file opened: batch their index writes. */
   private schedulePreviewSave(): void {
     this.changed();
     if (this.previewSaveTimer) return;
     this.previewSaveTimer = setTimeout(() => {
       this.previewSaveTimer = null;
-      void this.save().catch((err) => console.warn('nonekno: saving previews failed', err));
+      void this.save().catch((err) => console.warn('nonekno: saving the index failed', err));
     }, 1500);
+  }
+
+  /** The file was opened in the viewer or downloaded: count it. */
+  markRead(id: string): void {
+    const e = this.doc.entries[id];
+    if (e?.type !== 'file') return;
+    e.reads = (e.reads ?? 0) + 1;
+    this.schedulePreviewSave();
   }
 
   // --- queries --------------------------------------------------------------------
@@ -543,10 +553,15 @@ export class Vault {
     return [...m.values()].sort((a, b) => compareTags(a.tag, b.tag));
   }
 
+  /** Number of files with no tags. */
+  untaggedFiles(): number {
+    return Object.values(this.doc.entries).filter((e) => e.type === 'file' && !e.tags?.length).length;
+  }
+
   /** Search the whole vault (see search.ts): folders first, then by name. */
   search(q: Query): Entry[] {
     return Object.values(this.doc.entries)
-      .filter((e) => matches(q, e.name, e.tags))
+      .filter((e) => matches(q, e.name, e.tags, e.type === 'file'))
       .sort((a, b) => (a.type !== b.type ? (a.type === 'folder' ? -1 : 1) : a.name.localeCompare(b.name, undefined, { numeric: true })));
   }
 

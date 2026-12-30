@@ -7,7 +7,7 @@ import { Icon } from './icons';
 import { Viewer } from './Viewer';
 import { Thumb } from './Thumb';
 import { TagLabel, splitTag } from './TagLabel';
-import { hasTag, isSearch, parseQuery, toggleTag } from '../lib/search';
+import { hasTag, isSearch, parseQuery, toggleTag, toggleUntagged } from '../lib/search';
 import { ConfirmDialog, MoveDialog, PromptDialog } from './Dialogs';
 import { Settings } from './Settings';
 import { Sidebar } from './Sidebar';
@@ -171,7 +171,16 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const hrefOf = (e: Entry) =>
     (e.type === 'folder' ? routeHash({ folder: e.id, q: '', sel: null, view: null }) : routeHash({ folder: e.parent, q: '', sel: e.id, view: e.id })) || '#';
 
+  // Every file shown in the viewer counts as read: opened from the list, by the arrows,
+  // from a link or by Back / Forward. (The ref skips React's double effect run in dev.)
+  const counted = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownView && counted.current !== shownView) vault.markRead(shownView);
+    counted.current = shownView;
+  }, [shownView, vault]);
+
   function download(e: Entry) {
+    vault.markRead(e.id);
     // Navigating a hidden iframe to the service-worker URL streams the decrypted file
     // straight into the browser's download manager (works for multi-GB files).
     const f = document.createElement('iframe');
@@ -487,6 +496,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             folder={folder}
             results={searching ? items : null}
             searchTags={query.tags}
+            searchUntagged={query.untagged}
+            onUntaggedClick={() => navigate({ folder, q: toggleUntagged(route.q) })}
             onClose={() => {
               setSelected(new Set());
               if (isNarrow()) setShowPanel(false);

@@ -15,6 +15,9 @@ interface Props {
   results: Entry[] | null;
   /** [tags] in the current search phrase. */
   searchTags: string[];
+  /** ![*] (files without tags) in the current search phrase. */
+  searchUntagged: boolean;
+  onUntaggedClick: () => void;
   onClose: () => void;
   /** Hide the panel. */
   onHide: () => void;
@@ -80,6 +83,8 @@ export function Sidebar(p: Props) {
                     <dd>{single.uploadName}</dd>
                   </>
                 ) : null}
+                <dt>{t('side.reads')}</dt>
+                <dd>{single.reads ?? 0}</dd>
                 <dt>MD5</dt>
                 <dd>
                   <Md5 key={single.id} vault={vault} entry={single} />
@@ -146,13 +151,14 @@ export function Sidebar(p: Props) {
 }
 
 /** Shown when nothing is selected: the current folder and all tags in the vault. */
-function Overview({ vault, folder, results, searchTags, onTagClick, onHide }: Props) {
+function Overview({ vault, folder, results, searchTags, searchUntagged, onTagClick, onUntaggedClick, onHide }: Props) {
   const t = useT();
   const current = folder ? vault.get(folder) : null;
   const items = results ?? vault.children(folder);
   const active = new Set(searchTags.map((x) => x.toLocaleLowerCase()));
   const bytes = items.reduce((n, e) => n + (e.type === 'file' ? (e.size ?? 0) : 0), 0);
   const tags = vault.allTags();
+  const untagged = vault.untaggedFiles();
 
   return (
     <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
@@ -175,8 +181,17 @@ function Overview({ vault, folder, results, searchTags, onTagClick, onHide }: Pr
       <div className="stack-sm">
         <div className="sidebar-label">{t('side.allTags')}</div>
         <p className="hint">{t('search.tagsHint')}</p>
-        {tags.length ? (
+        {tags.length || untagged ? (
           <div className="tags">
+            {untagged > 0 && (
+              <button
+                className={'tag untagged' + (searchUntagged ? ' active' : '')}
+                title={t('search.untaggedToggle')}
+                onClick={onUntaggedClick}
+              >
+                {t('side.untagged')} <span className="tag-count">{untagged}</span>
+              </button>
+            )}
             {tags.map((x) => (
               <button
                 key={x.tag}

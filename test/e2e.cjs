@@ -208,6 +208,14 @@ async function main() {
     await $wait(() => search.value === '[Ważne]');
     search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await $wait(() => search.value === '' && document.querySelectorAll('.tile').length === 2 && !location.hash.includes('/q/'));
+    // "No tags" in the folder panel: ![*] in the search, files without tags (zdjęcie lost its only tag).
+    const noTags = () => document.querySelector('.sidebar button.tag.untagged');
+    await $wait(() => noTags()?.textContent.includes('1'));
+    noTags().click();
+    await $wait(() => search.value === '![*]' && document.querySelectorAll('.tile').length === 1 && tile('zdjęcie'));
+    await $wait(() => noTags()?.classList.contains('active'));
+    noTags().click();
+    await $wait(() => search.value === '' && document.querySelectorAll('.tile').length === 2);
   `);
 
   log('theme: default Ember colors, light/dark toggle');
@@ -230,6 +238,13 @@ async function main() {
     const pre = await $wait(() => document.querySelector('.text-view pre'));
     if (pre.textContent !== ${JSON.stringify(SECRET_TEXT)}) throw new Error('text mismatch: ' + pre.textContent);
     $q('.viewer-bar .icon-btn').click();
+    // Opening it counted as one read (shown in the details panel).
+    await $wait(() => !document.querySelector('.viewer'));
+    tile.click();
+    const reads = () => { const dt = [...document.querySelectorAll('.sidebar dt')].find(d => d.textContent === 'Reads'); return dt?.nextElementSibling.textContent; };
+    await $wait(() => reads() === '1');
+    tile.click();
+    await $wait(() => !document.querySelector('.tile.sel'));
   `);
 
   log('open image, verify decode and byte-exact ranges through the service worker');
