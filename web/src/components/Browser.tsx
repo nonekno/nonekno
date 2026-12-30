@@ -1,7 +1,7 @@
 import { BRAND } from '../lib/brand';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { Session } from '../lib/session';
-import { type Entry, kindOf } from '../lib/vault';
+import { type Entry, kindOf, sortTags } from '../lib/vault';
 import { errorText, useT } from '../lib/i18n';
 import { Icon } from './icons';
 import { Viewer } from './Viewer';
@@ -256,7 +256,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const tagChips = (e: Entry, max: number) =>
     e.tags?.length ? (
       <span className="tags inline">
-        {e.tags.slice(0, max).map((tag) => (
+        {sortTags(e.tags).slice(0, max).map((tag) => (
           <button
             key={tag}
             className={'tag small' + (splitTag(tag) ? ' kv' : '') + (hasTag(route.q, tag) ? ' active' : '')}

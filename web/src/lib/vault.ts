@@ -55,6 +55,11 @@ interface VaultHeader {
   masterKey: Sealed;
 }
 
+/** Tags are shown in alphabetical order: case-insensitive, numbers by value (tag2 before tag10). */
+const tagCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+export const compareTags = (a: string, b: string) => tagCollator.compare(a, b);
+export const sortTags = (tags: readonly string[]) => [...tags].sort(compareTags);
+
 export interface Entry {
   id: string;
   type: 'file' | 'folder';
@@ -535,7 +540,7 @@ export class Vault {
         else m.set(k, { tag: t, count: 1 });
       }
     }
-    return [...m.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    return [...m.values()].sort((a, b) => compareTags(a.tag, b.tag));
   }
 
   /** Search the whole vault (see search.ts): folders first, then by name. */

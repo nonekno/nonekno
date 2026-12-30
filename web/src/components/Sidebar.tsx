@@ -1,5 +1,5 @@
 import { useId, useState, type KeyboardEvent } from 'react';
-import { type Entry, type Vault, kindOf } from '../lib/vault';
+import { type Entry, type Vault, kindOf, sortTags } from '../lib/vault';
 import { formatBytes, formatDate } from '../lib/format';
 import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
@@ -38,8 +38,10 @@ export function Sidebar(p: Props) {
   const folders = entries.filter((e) => e.type === 'folder').length;
 
   // Tags shared by every selected entry (for a single entry: its tags).
-  const common = (entries[0].tags ?? []).filter((tag) =>
-    entries.every((e) => e.tags?.some((x) => x.toLocaleLowerCase() === tag.toLocaleLowerCase())),
+  const common = sortTags(
+    (entries[0].tags ?? []).filter((tag) =>
+      entries.every((e) => e.tags?.some((x) => x.toLocaleLowerCase() === tag.toLocaleLowerCase())),
+    ),
   );
 
   return (
