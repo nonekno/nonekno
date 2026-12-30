@@ -55,6 +55,12 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const query = parseQuery(route.q);
   const searching = isSearch(query);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Narrow screens: the search box is behind a button (it stays out while a search is on).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const openSearch = () => {
+    setSearchOpen(true);
+    setTimeout(() => searchRef.current?.focus());
+  };
 
   const [sort, setSort] = useState<Sort>(readSort);
   useEffect(() => localStorage.setItem('nk-sort', JSON.stringify(sort)), [sort]);
@@ -217,7 +223,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     if ((ev.target as HTMLElement).tagName === 'INPUT') return;
     if (ev.key === '/' || (ev.key === 'k' && (ev.ctrlKey || ev.metaKey))) {
       ev.preventDefault();
-      searchRef.current?.focus();
+      openSearch();
       return;
     }
     const sel = [...selected];
@@ -298,10 +304,33 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     <div className={'app' + (showPanel ? ' has-sidebar' : '')} tabIndex={0} onKeyDown={onKey}>
       <header className="topbar">
         <div className="brand small">
-          <strong className="wordmark">{BRAND}</strong>
+          <a
+            className="wordmark home-link"
+            href={location.pathname + location.search}
+            title={t('nav.home')}
+            onClick={(e) => {
+              e.preventDefault();
+              go(null);
+            }}
+          >
+            <span className="brand-full">{BRAND}</span>
+            <span className="brand-short">{[...BRAND].slice(0, 2).join('')}</span>
+          </a>
           <span className="profile-chip">{session.profile.name}</span>
         </div>
-        <div className={'search' + (route.q ? ' on' : '')}>
+        <button
+          className={'icon-btn search-toggle' + (searchOpen || route.q ? ' on' : '')}
+          title={t('search.label')}
+          onClick={() => {
+            if (searchOpen || route.q) {
+              clearSearch();
+              setSearchOpen(false);
+            } else openSearch();
+          }}
+        >
+          <Icon name="search" />
+        </button>
+        <div className={'search' + (route.q ? ' on' : '') + (searchOpen || route.q ? ' open' : '')}>
           <Icon name="search" size={16} />
           <input
             ref={searchRef}
@@ -315,18 +344,26 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
               e.stopPropagation();
               if (e.key === 'Escape') {
                 clearSearch();
+                setSearchOpen(false);
                 e.currentTarget.blur();
               }
             }}
           />
           {route.q && (
-            <button className="icon-btn" title={t('search.clear')} onClick={clearSearch}>
+            <button
+              className="icon-btn"
+              title={t('search.clear')}
+              onClick={() => {
+                clearSearch();
+                setSearchOpen(false);
+              }}
+            >
               <Icon name="close" size={14} />
             </button>
           )}
         </div>
         <div className="spacer" />
-        <span className="muted small-text">
+        <span className="muted small-text hide-narrow">
           {t('top.files', { n: stats.files })} · {t('top.folders', { n: stats.folders })} · {formatBytes(stats.bytes)}
         </span>
         <ModeToggle />
@@ -336,8 +373,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         <button className="icon-btn" title={t('top.settings')} onClick={() => setDialog({ k: 'settings' })}>
           <Icon name="settings" />
         </button>
-        <button className="primary" onClick={onLogout}>
-          <Icon name="lock" /> {t('top.logout')}
+        <button className="primary" onClick={onLogout} title={t('top.logout')}>
+          <Icon name="lock" /> <span className="hide-narrow">{t('top.logout')}</span>
         </button>
       </header>
 

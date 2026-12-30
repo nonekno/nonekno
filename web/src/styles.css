@@ -313,6 +313,19 @@ button.tag:hover:not(:disabled), .tag.active { background: var(--accent-fill); c
 .search input { background: none; padding: 9px 4px; box-shadow: none !important; color: var(--text); }
 .search input:hover, .search input:focus { background: none; }
 .search .icon-btn { padding: 4px; }
+.home-link { color: inherit; text-decoration: none; cursor: pointer; }
+.search-toggle { display: none; }
+.brand-short { display: none; }
+.icon-btn.search-toggle.on { color: var(--accent); }
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 8px 10px; }
+  .brand-full { display: none; }
+  .brand-short { display: inline; }
+  .brand.small .profile-chip { display: none; }
+  .search-toggle { display: inline-flex; }
+  .search { display: none; }
+  .search.open { display: flex; order: 10; flex: 1 0 100%; margin-left: 0; min-width: 0; }
+}
 .results-crumb { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-weight: 700; color: var(--accent); }
 .tile .tags.inline button.tag.small { cursor: pointer; }
 

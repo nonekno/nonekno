@@ -70,6 +70,7 @@ const en = {
 
   // browser
   'nav.vault': 'Vault',
+  'nav.home': 'Go to the top folder of the vault',
   'search.label': 'Search',
   'search.placeholder': 'Search…  [tag] [tag2] name',
   'search.clear': 'Clear search (Esc)',
@@ -336,6 +337,7 @@ const pl: Record<Key, string | Plural> = {
   'backend.hint': 'Pusty lub nieistniejący folder: powstanie nowy sejf. Folder z istniejącym sejfem: sejf zostanie podpięty.',
 
   'nav.vault': 'Sejf',
+  'nav.home': 'Przejdź do głównego folderu sejfu',
   'search.label': 'Wyszukiwanie',
   'search.placeholder': 'Szukaj…  [tag] [tag2] nazwa',
   'search.clear': 'Wyczyść wyszukiwanie (Esc)',
