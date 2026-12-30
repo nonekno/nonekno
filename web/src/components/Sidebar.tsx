@@ -5,7 +5,7 @@ import { errorText, useT, type Key } from '../lib/i18n';
 import { Icon } from './icons';
 import { Thumb, formatDuration } from './Thumb';
 import { TagLabel, splitTag } from './TagLabel';
-import { replaceFragment, suggestTags } from '../lib/tags';
+import { groupTags, replaceFragment, suggestTags } from '../lib/tags';
 
 interface Props {
   vault: Vault;
@@ -159,6 +159,8 @@ function Overview({ vault, folder, results, searchTags, searchUntagged, onTagCli
   const bytes = items.reduce((n, e) => n + (e.type === 'file' ? (e.size ?? 0) : 0), 0);
   const tags = vault.allTags();
   const untagged = vault.untaggedFiles();
+  const { plain, groups } = groupTags(tags);
+  const isActive = (tag: string) => active.has(tag.toLocaleLowerCase());
 
   return (
     <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
@@ -182,27 +184,47 @@ function Overview({ vault, folder, results, searchTags, searchUntagged, onTagCli
         <div className="sidebar-label">{t('side.allTags')}</div>
         <p className="hint">{t('search.tagsHint')}</p>
         {tags.length || untagged ? (
-          <div className="tags">
-            {untagged > 0 && (
-              <button
-                className={'tag untagged' + (searchUntagged ? ' active' : '')}
-                title={t('search.untaggedToggle')}
-                onClick={onUntaggedClick}
-              >
-                {t('side.untagged')} <span className="tag-count">{untagged}</span>
-              </button>
-            )}
-            {tags.map((x) => (
-              <button
-                key={x.tag}
-                className={'tag' + (splitTag(x.tag) ? ' kv' : '') + (active.has(x.tag.toLocaleLowerCase()) ? ' active' : '')}
-                title={t('search.tagToggle', { tag: x.tag })}
-                onClick={() => onTagClick(x.tag)}
-              >
-                <TagLabel tag={x.tag} /> <span className="tag-count">{x.count}</span>
-              </button>
+          <>
+            <div className="tags">
+              {untagged > 0 && (
+                <button
+                  className={'tag untagged' + (searchUntagged ? ' active' : '')}
+                  title={t('search.untaggedToggle')}
+                  onClick={onUntaggedClick}
+                >
+                  {t('side.untagged')} <span className="tag-count">{untagged}</span>
+                </button>
+              )}
+              {plain.map((x) => (
+                <button
+                  key={x.tag}
+                  className={'tag' + (isActive(x.tag) ? ' active' : '')}
+                  title={t('search.tagToggle', { tag: x.tag })}
+                  onClick={() => onTagClick(x.tag)}
+                >
+                  {x.tag} <span className="tag-count">{x.count}</span>
+                </button>
+              ))}
+            </div>
+            {/* "site:onet", "site:wp": a "site:" heading with the values under it. */}
+            {groups.map((g) => (
+              <div key={g.prefix} className="tag-group">
+                <div className="tag-group-head">{g.prefix}:</div>
+                <div className="tags">
+                  {g.items.map((x) => (
+                    <button
+                      key={x.tag}
+                      className={'tag' + (isActive(x.tag) ? ' active' : '')}
+                      title={t('search.tagToggle', { tag: x.tag })}
+                      onClick={() => onTagClick(x.tag)}
+                    >
+                      {x.value} <span className="tag-count">{x.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
-          </div>
+          </>
         ) : (
           <p className="hint">{t('side.noTags')}</p>
         )}

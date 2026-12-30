@@ -251,6 +251,28 @@ async function main() {
     await $wait(() => noTags()?.classList.contains('active'));
     noTags().click();
     await $wait(() => search.value === '' && document.querySelectorAll('.tile').length === 2);
+    // prefix:value tags: a "site:" heading with the values under it; a value adds the whole tag.
+    tile('zdjęcie').click();
+    const inp = await $wait(() => document.querySelector('.sidebar .tag-input'));
+    $set(inp, 'site:onet, site:wp');
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await $wait(() => document.querySelectorAll('.sidebar .tag').length === 2);
+    tile('zdjęcie').click();
+    const group = await $wait(() => [...document.querySelectorAll('.sidebar .tag-group')].find(g => g.querySelector('.tag-group-head').textContent === 'site:'));
+    const vals = [...group.querySelectorAll('button.tag')].map(b => b.firstChild.textContent.trim());
+    if (vals.join('|') !== 'onet|wp') throw new Error('site: group ' + vals);
+    [...group.querySelectorAll('button.tag')][0].click();
+    await $wait(() => search.value === '[site:onet]' && document.querySelectorAll('.tile').length === 1);
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await $wait(() => search.value === '' && document.querySelectorAll('.tile').length === 2);
+    tile('zdjęcie').click();
+    await $wait(() => document.querySelectorAll('.sidebar .tag-x').length === 2);
+    document.querySelector('.sidebar .tag-x').click();
+    await $wait(() => document.querySelectorAll('.sidebar .tag-x').length === 1);
+    document.querySelector('.sidebar .tag-x').click();
+    await $wait(() => !document.querySelector('.sidebar .tag-x'));
+    tile('zdjęcie').click();
+    await $wait(() => !document.querySelector('.tile.sel'));
   `);
 
   log('theme: default Ember colors, light/dark toggle');

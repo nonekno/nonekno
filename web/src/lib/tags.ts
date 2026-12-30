@@ -34,3 +34,41 @@ export function suggestTags(all: readonly string[], text: string, have: readonly
   }
   return [...starts, ...contains].slice(0, limit);
 }
+
+/** "prefix:value" -> ["prefix", "value"]; plain tags -> null. */
+export function splitTag(tag: string): [string, string] | null {
+  const i = tag.indexOf(':');
+  if (i <= 0 || i === tag.length - 1) return null;
+  const k = tag.slice(0, i).trim();
+  const v = tag.slice(i + 1).trim();
+  return k && v ? [k, v] : null;
+}
+
+export interface TagGroup<T> {
+  /** The prefix as first spelled ("site"). */
+  prefix: string;
+  /** Its tags, with the value after the prefix. */
+  items: (T & { value: string })[];
+}
+
+/**
+ * Plain tags, then "prefix:value" tags grouped by prefix (case-insensitive), groups in
+ * alphabetical order, values in the order given (already alphabetical from allTags).
+ */
+export function groupTags<T extends { tag: string }>(list: readonly T[]): { plain: T[]; groups: TagGroup<T>[] } {
+  const plain: T[] = [];
+  const groups = new Map<string, TagGroup<T>>();
+  for (const x of list) {
+    const kv = splitTag(x.tag);
+    if (!kv) {
+      plain.push(x);
+      continue;
+    }
+    const k = lower(kv[0]);
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { prefix: kv[0], items: [] }));
+    g.items.push({ ...x, value: kv[1] });
+  }
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  return { plain, groups: [...groups.values()].sort((a, b) => collator.compare(a.prefix, b.prefix)) };
+}
