@@ -7,15 +7,27 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nonekno-e2e-'));
-// E2E_SMB='smb://127.0.0.1:1445/vault|user|pass|container:/shares/vault' runs everything against an SMB share;
-// the vault is inspected inside the Samba container with docker exec.
-const smb = process.env.E2E_SMB ? (([url, user, pass, inspect]) => ({ url, user, pass, inspect }))(process.env.E2E_SMB.split('|')) : null;
+// Instead of a local folder, everything can run against a storage server in a container;
+// the vault is then inspected inside that container with docker exec (container:/path
+// is where the server keeps the files):
+//   E2E_SMB='smb://127.0.0.1:1445/vault|user|pass|container:/shares/vault'
+//   E2E_WEBDAV='http://127.0.0.1:9200|user|pass|container:/data'              (e.g. rclone serve webdav)
+//   E2E_S3='http://127.0.0.1:9300|key|secret|bucket|container:/data/bucket' (e.g. rclone serve s3)
 const smbSub = 'e2e-' + Date.now().toString(36);
-const vaultDir = smb ? null : path.join(tmp, 'vault');
+const env = (name, fields) => (process.env[name] ? Object.fromEntries(process.env[name].split('|').map((v, i) => [fields[i], v])) : null);
+const smb = env('E2E_SMB', ['url', 'user', 'pass', 'inspect']);
+const dav = env('E2E_WEBDAV', ['url', 'user', 'pass', 'inspect']);
+const s3 = env('E2E_S3', ['endpoint', 'key', 'secret', 'bucket', 'inspect']);
+const remote = smb || dav || s3;
+const vaultDir = remote ? null : path.join(tmp, 'vault');
 const { execFileSync } = require('node:child_process');
-const storage = smb
+if (s3) {
+  const [container, root] = s3.inspect.split(':');
+  execFileSync('docker', ['exec', container, 'mkdir', '-p', root]); // rclone serve s3: a bucket is a folder
+}
+const storage = remote
   ? (() => {
-      const [container, root] = smb.inspect.split(':');
+      const [container, root] = remote.inspect.split(':');
       const dir = root + '/' + smbSub;
       const sh = (cmd) => execFileSync('docker', ['exec', container, 'sh', '-c', cmd], { maxBuffer: 1 << 30 });
       return {
@@ -83,6 +95,22 @@ async function main() {
     $set($labelInput('Network folder'), ${JSON.stringify(smb.url + '/' + smbSub)});
     $set($labelInput('Username'), ${JSON.stringify(smb.user)});
     $set(document.querySelector('fieldset input[type=password]'), ${JSON.stringify(smb.pass)});
+    ` : dav ? `
+    const sel = document.querySelector('fieldset select');
+    sel.value = 'webdav'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => $labelInput('Vault folder address'));
+    $set($labelInput('Vault folder address'), ${JSON.stringify(dav.url + '/' + smbSub)});
+    $set($labelInput('Username'), ${JSON.stringify(dav.user)});
+    $set(document.querySelector('fieldset input[type=password]'), ${JSON.stringify(dav.pass)});
+    ` : s3 ? `
+    const sel = document.querySelector('fieldset select');
+    sel.value = 's3'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    await $wait(() => $labelInput('Endpoint'));
+    $set($labelInput('Endpoint'), ${JSON.stringify(s3.endpoint)});
+    $set($labelInput('Bucket'), ${JSON.stringify(s3.bucket)});
+    $set($labelInput('Folder in the bucket'), ${JSON.stringify(smbSub)});
+    $set($labelInput('Access key ID'), ${JSON.stringify(s3.key)});
+    $set(document.querySelector('fieldset input[type=password]'), ${JSON.stringify(s3.secret)});
     ` : `$set($labelInput('Vault folder'), ${JSON.stringify(vaultDir)});`}
     await $click('Create profile');
     await $wait(() => $btn('Upload files') || document.querySelector('.error')?.textContent);

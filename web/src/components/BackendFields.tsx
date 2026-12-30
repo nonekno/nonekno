@@ -10,12 +10,12 @@ declare global {
 }
 
 const SOON = [
-  { id: 'webdav', name: 'WebDAV' },
   { id: 'dropbox', name: 'Dropbox' },
   { id: 'gdrive', name: 'Google Drive' },
 ];
 
 export function defaultBackend(type: BackendConfig['type']): BackendConfig {
+  if (type === 'webdav') return { type: 'webdav', url: '', username: '', password: '' };
   if (type === 's3') return { type: 's3', endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretAccessKey: '' };
   return type === 'smb' ? { type: 'smb', address: '', username: '', password: '', domain: '' } : { type: 'local', path: '' };
 }
@@ -25,6 +25,7 @@ type Of<T extends BackendConfig['type']> = Extract<BackendConfig, { type: T }>;
 /** First problem with a backend form, as a translation key. */
 export function backendProblem(b: BackendConfig): Key | null {
   if (b.type === 'local') return b.path.trim() ? null : 'create.errPath';
+  if (b.type === 'webdav') return /^https?:\/\/[^/]+/i.test(b.url.trim()) ? null : 'backend.errDavUrl';
   if (b.type === 's3') {
     if (!b.bucket.trim()) return 'backend.errBucket';
     if (!b.accessKeyId.trim() || !b.secretAccessKey) return 'backend.errKeys';
@@ -37,6 +38,7 @@ export function backendProblem(b: BackendConfig): Key | null {
 
 export function normalizeBackend(b: BackendConfig): BackendConfig {
   if (b.type === 'local') return { ...b, path: b.path.trim() };
+  if (b.type === 'webdav') return { type: 'webdav', url: b.url.trim(), username: b.username?.trim() || undefined, password: b.password || undefined };
   if (b.type === 's3') {
     return {
       type: 's3',
@@ -62,6 +64,7 @@ export function BackendFields({ value, onChange, disabled }: { value: BackendCon
           <option value="local">{t('backend.local')}</option>
           <option value="smb">{t('backend.smb')}</option>
           <option value="s3">{t('backend.s3')}</option>
+          <option value="webdav">{t('backend.webdav')}</option>
           {SOON.map((s) => (
             <option key={s.id} value={s.id} disabled>
               {t('backend.soon', { name: s.name })}
@@ -73,6 +76,8 @@ export function BackendFields({ value, onChange, disabled }: { value: BackendCon
         <LocalFields value={value} onChange={onChange} />
       ) : value.type === 's3' ? (
         <S3Fields value={value} onChange={onChange} />
+      ) : value.type === 'webdav' ? (
+        <WebDavFields value={value} onChange={onChange} />
       ) : (
         <SmbFields value={value} onChange={onChange} />
       )}
@@ -214,6 +219,37 @@ function S3Fields({ value, onChange }: { value: Of<'s3'>; onChange: (v: BackendC
         </div>
       </details>
       <p className="hint">{t('backend.s3Security')}</p>
+    </>
+  );
+}
+
+function WebDavFields({ value, onChange }: { value: Of<'webdav'>; onChange: (v: BackendConfig) => void }) {
+  const t = useT();
+  const set = (p: Partial<Of<'webdav'>>) => onChange({ ...value, ...p });
+  return (
+    <>
+      <label>
+        {t('backend.davUrl')}
+        <input
+          value={value.url}
+          placeholder="https://cloud.example.com/remote.php/dav/files/me/vault"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(e) => set({ url: e.target.value })}
+        />
+      </label>
+      <p className="hint">{t('backend.davUrlHint')}</p>
+      <div className="row two">
+        <label>
+          {t('backend.smbUser')}
+          <input value={value.username ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => set({ username: e.target.value })} />
+        </label>
+        <label>
+          {t('backend.smbPassword')}
+          <input type="password" value={value.password ?? ''} autoComplete="new-password" onChange={(e) => set({ password: e.target.value })} />
+        </label>
+      </div>
+      <p className="hint">{t('backend.davSecurity')}</p>
     </>
   );
 }

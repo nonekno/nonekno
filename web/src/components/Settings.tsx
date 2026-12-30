@@ -71,6 +71,12 @@ function Info({ session }: { session: Session }) {
       <dd>{t(`backend.${b.type}`)}</dd>
       <dt>{t('set.location')}</dt>
       <dd className="mono">{backendLocation(b)}</dd>
+      {b.type === 'webdav' && b.username && (
+        <>
+          <dt>{t('set.user')}</dt>
+          <dd className="mono">{b.username}</dd>
+        </>
+      )}
       {b.type === 'smb' && (
         <>
           <dt>{t('set.user')}</dt>
@@ -198,6 +204,7 @@ function Delete({ session, onDeleted }: { session: Session; onDeleted: () => voi
 /** Where the vault is, as one line. */
 function backendLocation(b: BackendConfig): string {
   if (b.type === 'local') return b.path;
+  if (b.type === 'webdav') return b.url;
   if (b.type === 's3') return `${b.endpoint || 'Amazon S3'} · ${[b.bucket, b.prefix].filter(Boolean).join('/')}`;
   return b.address;
 }

@@ -117,15 +117,14 @@ test('a large put() goes up as a multipart upload', { skip }, async () => {
   await b.delete('d/mp/big');
 });
 
-test('staged upload: parts straight to the key, re-sent part, commit', { skip }, async () => {
+test('staged upload: parts straight to the key, commit', { skip }, async () => {
   const MiB = 1024 * 1024;
   const sink = await b.createUpload('u1', 'd/ef/big');
   const p1 = randomBytes(6 * MiB);
   const p2 = randomBytes(6 * MiB);
   const p3 = randomBytes(123);
   assert.equal(await sink.append(0, Readable.from([p1]), 64 * MiB), 6 * MiB);
-  assert.equal(await sink.append(6 * MiB, Readable.from([randomBytes(6 * MiB)]), 64 * MiB), 12 * MiB);
-  assert.equal(await sink.append(6 * MiB, Readable.from([p2]), 64 * MiB), 12 * MiB); // retry replaces it
+  assert.equal(await sink.append(6 * MiB, Readable.from([p2]), 64 * MiB), 12 * MiB);
   assert.equal(await sink.append(12 * MiB, Readable.from([p3]), 64 * MiB), 12 * MiB + 123);
   await assert.rejects(sink.append(5, Readable.from([p3]), 64 * MiB), /re-sent/);
   assert.equal(await b.stat('d/ef/big'), null, 'nothing visible before commit');
@@ -138,6 +137,26 @@ test('staged upload: parts straight to the key, re-sent part, commit', { skip },
   await aborted.append(0, Readable.from([p3]), 64 * MiB);
   await aborted.abort();
   assert.equal(await b.stat('d/ef/gone'), null);
+});
+
+test('staged upload: a part sent again replaces the earlier one', { skip }, async (t) => {
+  const MiB = 1024 * 1024;
+  const sink = await b.createUpload('u3', 'd/ef/again');
+  const p1 = randomBytes(6 * MiB);
+  const p2 = randomBytes(100);
+  await sink.append(0, Readable.from([p1]), 64 * MiB);
+  await sink.append(6 * MiB, Readable.from([randomBytes(100)]), 64 * MiB);
+  try {
+    await sink.append(6 * MiB, Readable.from([p2]), 64 * MiB);
+  } catch (e: any) {
+    await sink.abort();
+    // rclone serve s3 can't replace a part; AWS, MinIO and the others can.
+    if (/NotImplemented/.test(String(e?.message))) return t.skip('this server cannot replace a part');
+    throw e;
+  }
+  await sink.commit('d/ef/again');
+  assert.deepEqual(await buffer((await b.get('d/ef/again')).stream), Buffer.concat([p1, p2]));
+  await b.delete('d/ef/again');
 });
 
 test('parallel range reads (video seeking)', { skip }, async () => {

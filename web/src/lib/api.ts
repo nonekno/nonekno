@@ -102,7 +102,14 @@ export interface S3BackendConfig {
   secretAccessKey: string;
   pathStyle?: boolean;
 }
-export type BackendConfig = LocalBackendConfig | SmbBackendConfig | S3BackendConfig;
+export interface WebDavBackendConfig {
+  type: 'webdav';
+  /** The vault folder's address. */
+  url: string;
+  username?: string;
+  password?: string;
+}
+export type BackendConfig = LocalBackendConfig | SmbBackendConfig | S3BackendConfig | WebDavBackendConfig;
 
 export const openMount = (backend: BackendConfig) => call<{ mountId: string }>('POST', '/api/mounts', { backend });
 export const heartbeat = (ids: string[]) => call<{ alive: string[] }>('POST', '/api/mounts/heartbeat', { ids });
