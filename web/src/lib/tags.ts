@@ -15,24 +15,27 @@ export function replaceFragment(text: string, tag: string): string {
 }
 
 /**
- * Tags from `all` that match what is being typed (case-insensitive): those starting with it
- * first, then those containing it, each group in the order given. Tags the item already has
- * (`have`) and ones typed earlier in the same input are left out. Nothing typed: no suggestions.
+ * Tags from `all` that match what is being typed (case-insensitive): the one typed exactly
+ * first, then those starting with it, then those containing it, each group in the order given.
+ * Tags the item already has (`have`) and ones typed earlier in the same input are left out.
+ * Nothing typed: no suggestions.
  */
 export function suggestTags(all: readonly string[], text: string, have: readonly string[], limit = 8): string[] {
   const { fragment } = currentFragment(text);
   const q = lower(fragment.replace(/^#+/, ''));
   if (!q) return [];
   const skip = new Set([...have, ...text.split(',').slice(0, -1)].map((s) => lower(s.trim())));
+  const exact: string[] = [];
   const starts: string[] = [];
   const contains: string[] = [];
   for (const tag of all) {
     const k = lower(tag);
-    if (skip.has(k) || k === q) continue;
-    if (k.startsWith(q)) starts.push(tag);
+    if (skip.has(k)) continue;
+    if (k === q) exact.push(tag);
+    else if (k.startsWith(q)) starts.push(tag);
     else if (k.includes(q)) contains.push(tag);
   }
-  return [...starts, ...contains].slice(0, limit);
+  return [...exact, ...starts, ...contains].slice(0, limit);
 }
 
 /** "prefix:value" -> ["prefix", "value"]; plain tags -> null. */

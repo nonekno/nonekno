@@ -213,10 +213,15 @@ async function main() {
     const sugg = await $wait(() => document.querySelector('.sidebar .tag-suggest'));
     const shown = [...sugg.querySelectorAll('li')].map(li => li.textContent).join('|');
     if (shown !== 'praca') throw new Error('suggestions for PRA: ' + shown);
+    $set(input2, 'praca'); // typed exactly: the tag stays in the suggestions
+    await $wait(() => document.querySelector('.sidebar .tag-suggest li')?.textContent === 'praca');
+    $set(input2, 'PRA');
+    await $wait(() => document.querySelector('.sidebar .tag-suggest li')?.textContent === 'praca');
     input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     await $wait(() => sugg.querySelector('li.on'));
     input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.trim() === 'praca') && input2.value === '');
+    if (document.activeElement !== document.querySelector('.sidebar .tag-input')) throw new Error('tag input lost focus after adding');
     [...document.querySelectorAll('.sidebar .tag')].find(t => t.textContent.trim() === 'praca').querySelector('.tag-x').click();
     await $wait(() => document.querySelectorAll('.sidebar .tag').length === tagCount);
     input2.blur();

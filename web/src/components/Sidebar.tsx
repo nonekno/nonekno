@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { type Entry, type Vault, kindOf, sortTags } from '../lib/vault';
 import { formatBytes, formatDate } from '../lib/format';
 import { errorText, useT, type Key } from '../lib/i18n';
@@ -301,6 +301,7 @@ function TagEditor({
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   /** Highlighted suggestion (arrow keys), -1 = none: Enter then adds what was typed. */
   const [hi, setHi] = useState(-1);
   const suggestions = focused ? suggestTags(vault.allTags().map((x) => x.tag), text, tags) : [];
@@ -318,6 +319,7 @@ function TagEditor({
     try {
       await onAdd(parts);
       edit('');
+      input.current?.focus(); // ready for the next tag
     } catch (e) {
       setError(errorText(e));
     }
@@ -371,6 +373,7 @@ function TagEditor({
         </div>
       )}
       <input
+        ref={input}
         className="tag-input"
         placeholder={t('side.addTag')}
         value={text}

@@ -16,7 +16,8 @@ test('tag suggestions follow what is typed', () => {
   // already on the item, typed earlier in the input, or typed exactly: not suggested
   assert.deepEqual(suggestTags(all, 'site:one', ['SITE:ONET']), ['site:onet.pl']);
   assert.deepEqual(suggestTags(all, 'site:onet, site:o', []), ['site:onet.pl']);
-  assert.deepEqual(suggestTags(all, 'site:onet', []), ['site:onet.pl']);
+  assert.deepEqual(suggestTags(all, 'site:onet', []), ['site:onet', 'site:onet.pl']); // typed exactly: stays, first
+  assert.deepEqual(suggestTags(all, 'WAKACJE', []), ['Wakacje']);
   assert.deepEqual(suggestTags(all, 'a', [], 2).length, 2);
 });
 
