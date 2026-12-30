@@ -103,6 +103,11 @@ async function main() {
     const input = document.querySelector('input[type=file][multiple]');
     input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
     await $wait(() => document.querySelector('.uploads')?.textContent.includes('All uploaded'), 60000);
+    // A finished upload's name leads to the file: its folder, selected.
+    [...document.querySelectorAll('.uploads button.job-name')].find(b => b.textContent === 'notatka.txt').click();
+    await $wait(() => document.querySelector('.tile.sel')?.textContent.includes('notatka.txt'));
+    document.querySelector('.sidebar [title^="Deselect"]').click();
+    await $wait(() => !document.querySelector('.tile.sel'));
     return { size: png.size, sha: await $sha(await png.arrayBuffer()) };
   `);
   log('png size', info.size);

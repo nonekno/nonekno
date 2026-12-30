@@ -19,6 +19,8 @@ interface Job {
   status: 'queued' | 'uploading' | 'done' | 'error' | 'cancelled';
   error?: string;
   abort?: AbortController;
+  /** The uploaded file's entry, once done. */
+  entryId?: string;
 }
 
 let seq = 0;
@@ -48,8 +50,8 @@ export function useUploads(vault: Vault) {
     (async () => {
       try {
         const parent = next.dirs.length ? await vault.ensurePath(next.parent, next.dirs) : next.parent;
-        await vault.upload(next.file, next.file.name, parent, (p) => patch(next.id, { done: p.done }), abort.signal);
-        patch(next.id, { status: 'done', done: next.file.size, abort: undefined });
+        const entry = await vault.upload(next.file, next.file.name, parent, (p) => patch(next.id, { done: p.done }), abort.signal);
+        patch(next.id, { status: 'done', done: next.file.size, abort: undefined, entryId: entry.id });
       } catch (e: any) {
         patch(next.id, abort.signal.aborted ? { status: 'cancelled', abort: undefined } : { status: 'error', error: errorText(e), abort: undefined });
       } finally {
@@ -90,7 +92,16 @@ export function useUploads(vault: Vault) {
 
 const HIDE_AFTER_MS = 4000;
 
-export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads> }) {
+export function UploadPanel({
+  uploads,
+  vault,
+  onReveal,
+}: {
+  uploads: ReturnType<typeof useUploads>;
+  vault: Vault;
+  /** Show an uploaded file: go to its folder and select it. */
+  onReveal: (id: string) => void;
+}) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
   const [hover, setHover] = useState(false);
@@ -136,30 +147,41 @@ export function UploadPanel({ uploads }: { uploads: ReturnType<typeof useUploads
       </div>
       {!collapsed && (
         <ul>
-          {jobs.map((j) => (
-            <li key={j.id} className={'job ' + j.status}>
-              <div className="job-name" title={[...j.dirs, j.file.name].join('/')}>
-                {[...j.dirs, j.file.name].join('/')}
-              </div>
-              <div className="job-meta">
-                {j.status === 'uploading' && t('up.progress', { pct: Math.floor((100 * j.done) / Math.max(1, j.file.size)), size: formatBytes(j.file.size) })}
-                {j.status === 'queued' && t('up.queued', { size: formatBytes(j.file.size) })}
-                {j.status === 'done' && '✓'}
-                {j.status === 'cancelled' && t('up.cancelled')}
-                {j.status === 'error' && <span className="error" title={j.error}>{t('up.error', { msg: j.error ?? '' })}</span>}
-              </div>
-              {(j.status === 'uploading' || j.status === 'queued') && (
-                <button className="icon-btn" title={t('up.cancel')} onClick={() => uploads.cancel(j.id)}>
-                  <Icon name="close" size={14} />
-                </button>
-              )}
-              {(j.status === 'error' || j.status === 'cancelled') && (
-                <button className="icon-btn" title={t('up.retry')} onClick={() => uploads.retry(j.id)}>
-                  <Icon name="refresh" size={14} />
-                </button>
-              )}
-            </li>
-          ))}
+          {jobs.map((j) => {
+            const path = [...j.dirs, j.file.name].join('/');
+            // Done and still in the vault (not deleted meanwhile): the name leads to the file.
+            const target = j.status === 'done' && j.entryId && vault.get(j.entryId) ? j.entryId : null;
+            return (
+              <li key={j.id} className={'job ' + j.status}>
+                {target ? (
+                  <button className="job-name link-btn" title={t('up.reveal', { name: path })} onClick={() => onReveal(target)}>
+                    {path}
+                  </button>
+                ) : (
+                  <div className="job-name" title={path}>
+                    {path}
+                  </div>
+                )}
+                <div className="job-meta">
+                  {j.status === 'uploading' && t('up.progress', { pct: Math.floor((100 * j.done) / Math.max(1, j.file.size)), size: formatBytes(j.file.size) })}
+                  {j.status === 'queued' && t('up.queued', { size: formatBytes(j.file.size) })}
+                  {j.status === 'done' && '✓'}
+                  {j.status === 'cancelled' && t('up.cancelled')}
+                  {j.status === 'error' && <span className="error" title={j.error}>{t('up.error', { msg: j.error ?? '' })}</span>}
+                </div>
+                {(j.status === 'uploading' || j.status === 'queued') && (
+                  <button className="icon-btn" title={t('up.cancel')} onClick={() => uploads.cancel(j.id)}>
+                    <Icon name="close" size={14} />
+                  </button>
+                )}
+                {(j.status === 'error' || j.status === 'cancelled') && (
+                  <button className="icon-btn" title={t('up.retry')} onClick={() => uploads.retry(j.id)}>
+                    <Icon name="refresh" size={14} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

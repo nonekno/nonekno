@@ -188,6 +188,7 @@ const en = {
   'up.cancelled': 'cancelled',
   'up.error': 'error: {msg}',
   'up.cancel': 'Cancel',
+  'up.reveal': 'Show {name} in its folder',
   'up.retry': 'Retry',
 
   // settings
@@ -451,6 +452,7 @@ const pl: Record<Key, string | Plural> = {
   'up.cancelled': 'anulowano',
   'up.error': 'błąd: {msg}',
   'up.cancel': 'Anuluj',
+  'up.reveal': 'Pokaż {name} w jego folderze',
   'up.retry': 'Ponów',
 
   'set.title': 'Ustawienia profilu',

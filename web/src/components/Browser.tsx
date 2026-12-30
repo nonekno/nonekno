@@ -124,6 +124,17 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     navigate({ folder: id, q: '' });
   }
 
+  /** Go to the item's folder (leaving any search) and select it, e.g. a file just uploaded. */
+  function reveal(id: string) {
+    const e = vault.get(id);
+    if (!e) return;
+    if (folder !== e.parent || route.q) navigate({ folder: e.parent, q: '' });
+    setSelected(new Set([id]));
+    setAnchor(id);
+    setViewing(null);
+    setTimeout(() => document.querySelector('.tile.sel, tr.sel')?.scrollIntoView({ block: 'nearest' }));
+  }
+
   /** Clicking a tag anywhere adds "[tag]" at the start of the search phrase, or removes it. */
   function clickTag(tag: string) {
     navigate({ folder, q: toggleTag(route.q, tag) });
@@ -517,7 +528,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
         }}
       />
 
-      <UploadPanel uploads={uploads} />
+      <UploadPanel uploads={uploads} vault={vault} onReveal={reveal} />
 
       {viewing && vault.get(viewing) && (
         <Viewer
