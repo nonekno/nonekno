@@ -15,6 +15,9 @@ import { ModeToggle } from './Appearance';
 import { UploadPanel, useUploads, type PendingFile } from './Uploads';
 import { formatBytes, formatDate } from '../lib/format';
 
+/** Same breakpoint as the overlay sidebar in styles.css. */
+const isNarrow = () => window.matchMedia('(max-width: 760px)').matches;
+
 type Dialog =
   | { k: 'mkdir' }
   | { k: 'rename'; entry: Entry }
@@ -36,7 +39,8 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   const [selected, setSelected] = useState<Set<string>>(() => (route.sel ? new Set([route.sel]) : new Set()));
   const [anchor, setAnchor] = useState<string | null>(null);
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('nk-view') as 'grid' | 'list') || 'grid');
-  const [showPanel, setShowPanel] = useState(() => localStorage.getItem('nk-panel') !== '0');
+  // On a narrow screen the panel covers the files: start hidden, open on request.
+  const [showPanel, setShowPanel] = useState(() => !isNarrow() && localStorage.getItem('nk-panel') !== '0');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [viewing, setViewing] = useState<string | null>(() => route.view);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +78,10 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
   useEffect(() => localStorage.setItem('nk-view', view), [view]);
   // Files uploaded before previews existed get them in the background, folder by folder.
   useEffect(() => vault.ensurePreviews(items));
-  useEffect(() => localStorage.setItem('nk-panel', showPanel ? '1' : '0'), [showPanel]);
+  // Remember the choice made on a wide screen only, so a phone doesn't turn the panel off on the desktop.
+  useEffect(() => {
+    if (!isNarrow()) localStorage.setItem('nk-panel', showPanel ? '1' : '0');
+  }, [showPanel]);
   // Browser history: every folder / tag change is a history entry, so Back and
   // Forward (buttons, Alt+arrows, mouse) work. Only random ids go in the hash.
   useEffect(() => {
@@ -420,9 +427,9 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
                   <div className="tile-name">{e.name}</div>
                   <div className="tile-meta muted">
                     {searching && <>{e.parent ? vault.get(e.parent)?.name : t('nav.vault')} · </>}
-                    {e.type === 'folder' ? t('browser.items', { n: vault.children(e.id).length }) : formatBytes(e.size ?? 0)}
+                    {e.type === 'folder' && t('browser.items', { n: vault.children(e.id).length })}
                   </div>
-                  {tagChips(e, 2)}
+                  {tagChips(e, 3)}
                 </div>
               ))}
             </div>
@@ -469,7 +476,11 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             folder={folder}
             results={searching ? items : null}
             searchTags={query.tags}
-            onClose={() => setSelected(new Set())}
+            onClose={() => {
+              setSelected(new Set());
+              if (isNarrow()) setShowPanel(false);
+            }}
+            onHide={() => setShowPanel(false)}
             onOpen={open}
             onDownload={download}
             onRename={(e) => setDialog({ k: 'rename', entry: e })}

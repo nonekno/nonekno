@@ -46,30 +46,30 @@ export function Viewer({
           <Icon name={kind} />
         </span>
         <strong className="viewer-title">{entry.name}</strong>
-        <span className="muted">
+        <span className="muted hide-narrow">
           {formatBytes(entry.size ?? 0)}
           {siblings.length > 1 && idx >= 0 && ` · ${idx + 1}/${siblings.length}`}
         </span>
         <div className="spacer" />
-        <button onClick={() => onDownload(entry)}>
-          <Icon name="download" /> {t('viewer.download')}
+        {siblings.length > 1 && (
+          <>
+            <button disabled={!prev} onClick={() => prev && onNavigate(prev.id)} title={t('viewer.prev')}>
+              <Icon name="left" />
+            </button>
+            <button disabled={!next} onClick={() => next && onNavigate(next.id)} title={t('viewer.next')}>
+              <Icon name="right" />
+            </button>
+          </>
+        )}
+        <button onClick={() => onDownload(entry)} title={t('viewer.download')}>
+          <Icon name="download" /> <span className="hide-narrow">{t('viewer.download')}</span>
         </button>
         <button className="icon-btn" onClick={onClose} title={t('viewer.close')}>
           <Icon name="close" />
         </button>
       </div>
       <div className="viewer-body" onClick={(e) => e.stopPropagation()}>
-        {prev && (
-          <button className="nav left" onClick={() => onNavigate(prev.id)} title={t('viewer.prev')}>
-            <Icon name="left" size={28} />
-          </button>
-        )}
         <Content key={entry.id} vault={vault} entry={entry} onDownload={onDownload} />
-        {next && (
-          <button className="nav right" onClick={() => onNavigate(next.id)} title={t('viewer.next')}>
-            <Icon name="right" size={28} />
-          </button>
-        )}
       </div>
     </div>
   );

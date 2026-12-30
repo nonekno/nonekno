@@ -15,6 +15,8 @@ interface Props {
   /** [tags] in the current search phrase. */
   searchTags: string[];
   onClose: () => void;
+  /** Hide the panel. */
+  onHide: () => void;
   onOpen: (e: Entry) => void;
   onDownload: (e: Entry) => void;
   onRename: (e: Entry) => void;
@@ -141,7 +143,7 @@ export function Sidebar(p: Props) {
 }
 
 /** Shown when nothing is selected: the current folder and all tags in the vault. */
-function Overview({ vault, folder, results, searchTags, onTagClick }: Props) {
+function Overview({ vault, folder, results, searchTags, onTagClick, onHide }: Props) {
   const t = useT();
   const current = folder ? vault.get(folder) : null;
   const items = results ?? vault.children(folder);
@@ -153,6 +155,9 @@ function Overview({ vault, folder, results, searchTags, onTagClick }: Props) {
     <aside className="sidebar" onClick={(e) => e.stopPropagation()}>
       <div className="sidebar-head">
         <span className="muted">{results ? t('search.label') : t('side.thisFolder')}</span>
+        <button className="icon-btn" title={t('side.hide')} onClick={onHide}>
+          <Icon name="close" size={16} />
+        </button>
       </div>
       <div className="sidebar-icon k-folder">
         <Icon name={results ? 'search' : 'folder'} size={56} />
