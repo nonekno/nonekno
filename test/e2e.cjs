@@ -447,7 +447,15 @@ async function main() {
   log('logout, wrong password, then unlock');
   await js(`$btn('Lock').click();`);
   await new Promise((r) => win.webContents.once('did-finish-load', r));
+  // A hard reload (Ctrl+F5, as after an update) loads the page past the service worker,
+  // which then has to take it over again; the app must start, not say "reload the window".
+  win.webContents.reloadIgnoringCache();
+  await new Promise((r) => win.webContents.once('did-finish-load', r));
   await js(helpers);
+  await js(`
+    await $wait(() => navigator.serviceWorker.controller || document.body.innerText.includes('Service Worker'), 15000);
+    if (!navigator.serviceWorker.controller) throw new Error('after a hard reload: ' + document.body.innerText.slice(0, 200));
+  `);
   await js(`
     await $wait(() => document.querySelector('input[type=password]'));
     const lp = document.querySelector('.lang-picker');

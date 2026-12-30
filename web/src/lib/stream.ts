@@ -13,6 +13,7 @@ export interface StreamInfo {
 }
 
 const registry = new Map<string, StreamInfo>();
+const RELOADED = 'nk-sw-reloaded';
 let ready: Promise<void> | null = null;
 
 export function initStreaming(): Promise<void> {
@@ -23,14 +24,28 @@ export function initStreaming(): Promise<void> {
       if (e.data?.type === 'nk-need-key') e.ports[0]?.postMessage(registry.get(e.data.token) ?? null);
     });
     await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    await navigator.serviceWorker.ready;
+    const reg = await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) {
-      await new Promise<void>((resolve) => {
+      // First visit: the worker claims the page as it activates. After a hard reload
+      // (Ctrl+F5) the page bypasses an already active worker: ask it to take over.
+      const taken = new Promise<void>((resolve) => {
         navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true });
         setTimeout(resolve, 3000);
       });
+      reg.active?.postMessage({ type: 'nk-claim' });
+      await taken;
     }
-    if (!navigator.serviceWorker.controller) throw new I18nError('err.swControl');
+    if (!navigator.serviceWorker.controller) {
+      // Last resort, once: a normal reload always goes through the worker. This runs at
+      // start, before any vault is unlocked, so nothing is lost.
+      if (!sessionStorage.getItem(RELOADED)) {
+        sessionStorage.setItem(RELOADED, '1');
+        location.reload();
+        await new Promise(() => {});
+      }
+      throw new I18nError('err.swControl');
+    }
+    sessionStorage.removeItem(RELOADED);
   })();
   return ready;
 }

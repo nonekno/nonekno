@@ -25,6 +25,8 @@ self.addEventListener('message', (e) => {
   if (m.type === 'nk-register') entries.set(m.token, { ...m.info });
   else if (m.type === 'nk-unregister') entries.delete(m.token);
   else if (m.type === 'nk-clear') entries.clear();
+  // A page loaded past the worker (hard reload, Ctrl+F5) asks to be taken over.
+  else if (m.type === 'nk-claim') e.waitUntil(self.clients.claim());
 });
 
 self.addEventListener('fetch', (e) => {
