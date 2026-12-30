@@ -90,7 +90,19 @@ export interface SmbBackendConfig {
   password: string;
   domain?: string;
 }
-export type BackendConfig = LocalBackendConfig | SmbBackendConfig;
+export interface S3BackendConfig {
+  type: 's3';
+  /** Empty = Amazon S3. */
+  endpoint?: string;
+  region?: string;
+  bucket: string;
+  /** Folder inside the bucket. */
+  prefix?: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  pathStyle?: boolean;
+}
+export type BackendConfig = LocalBackendConfig | SmbBackendConfig | S3BackendConfig;
 
 export const openMount = (backend: BackendConfig) => call<{ mountId: string }>('POST', '/api/mounts', { backend });
 export const heartbeat = (ids: string[]) => call<{ alive: string[] }>('POST', '/api/mounts/heartbeat', { ids });
@@ -142,7 +154,9 @@ export async function deleteObject(mountId: string, key: string): Promise<void> 
 
 // --- chunked uploads -------------------------------------------------------------
 
-export const beginUpload = (mountId: string) => call<{ uploadId: string }>('POST', `/api/m/${mountId}/uploads`);
+/** `key`: where the object goes once complete (lets S3 upload straight to it). */
+export const beginUpload = (mountId: string, key: string) =>
+  call<{ uploadId: string }>('POST', `/api/m/${mountId}/uploads?key=${encodeURIComponent(key)}`);
 
 export async function uploadPart(mountId: string, uploadId: string, offset: number, data: Uint8Array<ArrayBuffer>, signal?: AbortSignal): Promise<number> {
   const r = await fetch(`/api/m/${mountId}/uploads/${uploadId}?offset=${offset}`, {

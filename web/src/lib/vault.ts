@@ -743,7 +743,7 @@ export class Vault {
     onProgress?: (p: UploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<Entry> {
-    const { uploadId } = await api.beginUpload(this.mountId);
+    const { uploadId } = await api.beginUpload(this.mountId, key);
     onProgress?.({ done: 0, total: file.size });
     const md5 = await createMD5();
     md5.init();

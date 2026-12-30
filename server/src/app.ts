@@ -178,7 +178,9 @@ export async function createApp(opts: AppOptions) {
   });
 
   m.post('/uploads', async (req, res) => {
-    res.status(201).json({ uploadId: await uploads.begin((req.params as Record<string, string>).mount, backendOf(req)) });
+    // ?key=: the object's key, known up front (lets S3 upload straight to it); optional.
+    const key = typeof req.query.key === 'string' ? req.query.key : undefined;
+    res.status(201).json({ uploadId: await uploads.begin((req.params as Record<string, string>).mount, backendOf(req), key) });
   });
   m.put('/uploads/:id', async (req, res) => {
     backendOf(req);

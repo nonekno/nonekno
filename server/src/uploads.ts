@@ -39,10 +39,11 @@ export class UploadManager {
     this.timer.unref();
   }
 
-  async begin(mountId: string, backend: Backend): Promise<string> {
+  async begin(mountId: string, backend: Backend, key?: string): Promise<string> {
+    if (key !== undefined) assertValidKey(key);
     const id = randomBytes(16).toString('hex');
     const sink = backend.createUpload
-      ? await backend.createUpload(id)
+      ? await backend.createUpload(id, key)
       : await FileSink.create(path.join(os.tmpdir(), 'nonekno-uploads'), id, (file, key) => backend.put(key, createReadStream(file)));
     this.uploads.set(id, { id, mountId, sink, size: 0, lastSeen: Date.now(), busy: false });
     return id;

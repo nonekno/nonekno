@@ -21,8 +21,10 @@ export interface Backend {
    * write at an offset (local folder, SMB) stage the data in the storage itself
    * and commit by rename, so multi-GB files are never copied twice. Without it,
    * parts are staged in a local temp file and streamed to put() at the end.
+   * `key`: where the object will go, when the client says so up front (S3 uploads
+   * straight to it); commit() then gets the same key.
    */
-  createUpload?(id: string): Promise<UploadSink>;
+  createUpload?(id: string, key?: string): Promise<UploadSink>;
 }
 
 /** Destination for the parts of one chunked upload. */

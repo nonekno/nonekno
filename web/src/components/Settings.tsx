@@ -68,9 +68,9 @@ function Info({ session }: { session: Session }) {
       <dt>{t('set.created')}</dt>
       <dd>{new Date(session.profile.created).toLocaleString(locale())}</dd>
       <dt>{t('set.storage')}</dt>
-      <dd>{b.type === 'local' ? t('backend.local') : t('backend.smb')}</dd>
+      <dd>{t(`backend.${b.type}`)}</dd>
       <dt>{t('set.location')}</dt>
-      <dd className="mono">{b.type === 'local' ? b.path : b.address}</dd>
+      <dd className="mono">{backendLocation(b)}</dd>
       {b.type === 'smb' && (
         <>
           <dt>{t('set.user')}</dt>
@@ -193,4 +193,11 @@ function Delete({ session, onDeleted }: { session: Session; onDeleted: () => voi
       </div>
     </div>
   );
+}
+
+/** Where the vault is, as one line. */
+function backendLocation(b: BackendConfig): string {
+  if (b.type === 'local') return b.path;
+  if (b.type === 's3') return `${b.endpoint || 'Amazon S3'} · ${[b.bucket, b.prefix].filter(Boolean).join('/')}`;
+  return b.address;
 }

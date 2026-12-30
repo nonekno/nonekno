@@ -2,7 +2,7 @@
 
 > The name **NØNEKNØ** (*nonekno*) comes from **No One Knows**. No one but you knows what is in the vault: not the server, not the storage provider, not anyone with access to the NAS. All they see are encrypted blobs with random names.
 
-A web app for storing and browsing **encrypted** files (text, images, audio, video) on ordinary storage: a local folder or a NAS share accessed directly over SMB, with S3, Dropbox and Google Drive planned.
+A web app for storing and browsing **encrypted** files (text, images, audio, video) on ordinary storage: a local folder, a NAS share accessed directly over SMB, or S3-compatible object storage, with WebDAV, Dropbox and Google Drive planned.
 
 - Files are encrypted **in the browser**, on the fly and in chunks. Unencrypted content never leaves your computer.
 - The storage shows no file names or folder structure, only random identifiers.
@@ -89,6 +89,18 @@ The NAS credentials are stored only inside the encrypted profile. The server rec
 
 Testing against a real Samba: `NK_SMB_TEST='smb://127.0.0.1:1445/vault|user|pass' npm test`, and the full UI test: `E2E_SMB='smb://127.0.0.1:1445/vault|user|pass|<container>:/shares/vault' npm run test:e2e` (instructions in `test/smb.test.ts`).
 
+### S3 and compatible (Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO, Garage, NAS object storage)
+
+In the profile form choose **S3 or compatible** and enter:
+
+- endpoint: the service's S3 address, e.g. `https://s3.eu-central-003.backblazeb2.com`; leave it empty for Amazon S3 (then set the region under *Advanced*, e.g. `eu-central-1`; Cloudflare R2 uses `auto`),
+- bucket (it must exist) and optionally a folder inside it, so one bucket can hold several vaults,
+- access key ID and secret key; best a key limited to this one bucket.
+
+Requests are signed with AWS Signature V4 by the app itself, without the AWS SDK. Large files go up as an S3 multipart upload straight to their final key: each 8 MiB part from the browser becomes one S3 part, nothing is staged on the server, and the object appears only once complete. A multipart upload interrupted by a server crash stays in the bucket until removed; a lifecycle rule "abort incomplete multipart uploads after 1 day" cleans them up.
+
+Testing against MinIO: `NK_S3_TEST='http://127.0.0.1:9100|user|pass' npm test` (instructions in `test/s3.test.ts`).
+
 ### Development
 
 ```sh
@@ -135,7 +147,7 @@ Node server (Express)
   /api/profiles   encrypted profiles; changes require a token derived from the password
   /api/mounts     in-memory backend sessions, expire without a heartbeat
   /api/m/:mount   objects (GET with Range, PUT, DELETE) and resumable chunked uploads
-  backends/       Backend interface: `local` (folder), `smb` (NAS over SMB 2/3); S3, WebDAV, Dropbox and GDrive will be further adapters
+  backends/       Backend interface: `local` (folder), `smb` (NAS over SMB 2/3), `s3` (S3 and compatible); WebDAV, Dropbox and GDrive will be further adapters
 ```
 
 The file format and key hierarchy are described in [docs/FORMAT.md](docs/FORMAT.md).
@@ -143,11 +155,12 @@ The file format and key hierarchy are described in [docs/FORMAT.md](docs/FORMAT.
 ## Security model: what it protects and what it doesn't
 
 - Storage and server see only ciphertext, the number of objects and their approximate sizes. They don't know names, folder structure, file types or content.
-- The server knows the backend configuration (path, NAS credentials), but only in memory and only during a session. It never knows the vault key.
+- The server knows the backend configuration (path, NAS credentials, S3 keys), but only in memory and only during a session. It never knows the vault key.
 - Protection is only as strong as the password. Argon2id (64 MB) slows down guessing but doesn't replace a good password. **The password cannot be recovered.**
 - Several windows (or devices) can use one vault at once. Before every index write the app checks whether someone else saved in the meantime and merges per entry: changes to different items are all kept, a deletion wins over an edit, and for the same item edited on both sides the later write wins. Windows of one browser also take turns writing and refresh each other at once; other devices' changes appear when the window comes back to the front. Two devices writing in the very same instant can still lose one change; the previous index version stays in `index.bak.nkv`.
 
 ## Roadmap
 
-- [ ] backends: S3 and compatible, WebDAV, Dropbox, Google Drive
+- [x] backend: S3 and compatible
+- [ ] backends: WebDAV, Dropbox, Google Drive
 - [ ] desktop installer (electron-builder)

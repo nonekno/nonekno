@@ -3,9 +3,10 @@ export { allowedRoots } from './local.js';
 import { type Backend, BackendConfigError } from './types.js';
 
 import { SmbBackend, type SmbBackendConfig } from './smb.js';
+import { S3Backend, type S3BackendConfig } from './s3.js';
 
-export type BackendConfig = LocalBackendConfig | SmbBackendConfig;
-// Future: | S3BackendConfig | WebDavBackendConfig | DropboxBackendConfig | GDriveBackendConfig
+export type BackendConfig = LocalBackendConfig | SmbBackendConfig | S3BackendConfig;
+// Future: | WebDavBackendConfig | DropboxBackendConfig | GDriveBackendConfig
 
 export async function createBackend(cfg: BackendConfig): Promise<Backend> {
   switch (cfg?.type) {
@@ -22,6 +23,11 @@ export async function createBackend(cfg: BackendConfig): Promise<Backend> {
         await b.close();
         throw e;
       }
+      return b;
+    }
+    case 's3': {
+      const b = new S3Backend(cfg);
+      await b.init();
       return b;
     }
     default:
