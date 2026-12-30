@@ -90,8 +90,6 @@ export function useUploads(vault: Vault) {
   };
 }
 
-const HIDE_AFTER_MS = 4000;
-
 export function UploadPanel({
   uploads,
   vault,
@@ -104,25 +102,16 @@ export function UploadPanel({
 }) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
-  const [hover, setHover] = useState(false);
   const { jobs } = uploads;
   const totalBytes = jobs.reduce((n, j) => n + j.file.size, 0);
   const doneBytes = jobs.reduce((n, j) => n + (j.status === 'done' ? j.file.size : j.done), 0);
   const remaining = jobs.filter((j) => j.status === 'queued' || j.status === 'uploading').length;
   const failed = jobs.filter((j) => j.status === 'error').length;
 
-  // Everything uploaded without errors: the panel goes away by itself (not while hovered).
-  // With errors it stays, so they can be read and retried.
-  const finishedOk = jobs.length > 0 && remaining === 0 && failed === 0;
-  useEffect(() => {
-    if (!finishedOk || hover) return;
-    const timer = setTimeout(() => uploads.clearFinished(), HIDE_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, [finishedOk, hover, jobs.length]);
-
+  // The panel stays until closed, so the names of the uploaded files can be clicked.
   if (!jobs.length) return null;
   return (
-    <div className="uploads" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <div className="uploads">
       <div className="uploads-head" onClick={() => setCollapsed(!collapsed)}>
         <Icon name="upload" size={16} />
         <strong>{remaining ? t('up.working', { n: remaining }) : failed ? t('up.errors', { n: failed }) : t('up.allDone')}</strong>
@@ -132,13 +121,14 @@ export function UploadPanel({
         <div className="spacer" />
         {!uploads.active && (
           <button
-            className="link"
+            className="icon-btn"
+            title={t('up.close')}
             onClick={(e) => {
               e.stopPropagation();
               uploads.clearFinished();
             }}
           >
-            {t('up.clear')}
+            <Icon name="close" size={16} />
           </button>
         )}
       </div>
@@ -169,16 +159,19 @@ export function UploadPanel({
                   {j.status === 'cancelled' && t('up.cancelled')}
                   {j.status === 'error' && <span className="error" title={j.error}>{t('up.error', { msg: j.error ?? '' })}</span>}
                 </div>
-                {(j.status === 'uploading' || j.status === 'queued') && (
-                  <button className="icon-btn" title={t('up.cancel')} onClick={() => uploads.cancel(j.id)}>
-                    <Icon name="close" size={14} />
-                  </button>
-                )}
-                {(j.status === 'error' || j.status === 'cancelled') && (
-                  <button className="icon-btn" title={t('up.retry')} onClick={() => uploads.retry(j.id)}>
-                    <Icon name="refresh" size={14} />
-                  </button>
-                )}
+                {/* Always there, empty when done, so the statuses line up. */}
+                <span className="job-act">
+                  {(j.status === 'uploading' || j.status === 'queued') && (
+                    <button className="icon-btn" title={t('up.cancel')} onClick={() => uploads.cancel(j.id)}>
+                      <Icon name="close" size={14} />
+                    </button>
+                  )}
+                  {(j.status === 'error' || j.status === 'cancelled') && (
+                    <button className="icon-btn" title={t('up.retry')} onClick={() => uploads.retry(j.id)}>
+                      <Icon name="refresh" size={14} />
+                    </button>
+                  )}
+                </span>
               </li>
             );
           })}

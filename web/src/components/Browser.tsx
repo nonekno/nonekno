@@ -138,6 +138,7 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
     setSelected(new Set([id]));
     setAnchor(id);
     setViewing(null);
+    setShowPanel(true); // its details, also where the panel starts hidden (narrow screens)
     setTimeout(() => document.querySelector('.tile.sel, tr.sel')?.scrollIntoView({ block: 'nearest' }));
   }
 

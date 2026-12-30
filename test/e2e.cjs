@@ -131,13 +131,20 @@ async function main() {
     const input = document.querySelector('input[type=file][multiple]');
     input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
     await $wait(() => document.querySelector('.uploads')?.textContent.includes('All uploaded'), 60000);
-    // A finished upload's name leads to the file: its folder, selected.
-    [...document.querySelectorAll('.uploads button.job-name')].find(b => b.textContent === 'notatka.txt').click();
-    await $wait(() => document.querySelector('.tile.sel')?.textContent.includes('notatka.txt'));
-    document.querySelector('.sidebar [title^="Deselect"]').click();
-    await $wait(() => !document.querySelector('.tile.sel'));
     return { size: png.size, sha: await $sha(await png.arrayBuffer()) };
   `);
+
+  log('upload panel: a real mouse click on a finished file\'s name selects it');
+  {
+    const r = await js(`const b = [...document.querySelectorAll('.uploads button.job-name')].find(b => b.textContent === 'notatka.txt');
+      const x = b.getBoundingClientRect(); return { x: Math.round(x.left + x.width / 2), y: Math.round(x.top + x.height / 2) };`);
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+    await js(`
+      await $wait(() => document.querySelector('.tile.sel')?.textContent.includes('notatka.txt'), 5000);
+      document.querySelector('.sidebar [title^="Deselect"]').click();
+      await $wait(() => !document.querySelector('.tile.sel'));
+    `);
+  }
   log('png size', info.size);
 
   log('check storage holds no plaintext');
@@ -410,6 +417,14 @@ async function main() {
     await $wait(() => [...document.querySelectorAll('.tree-item')].find(b => b.textContent.includes('Dokumenty'))).then(b => b.click());
     await $click('Move here');
     await $wait(() => !document.querySelector('.modal') && ![...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
+    // The upload panel stayed (no auto-hide): its link now leads into the folder the file was moved to.
+    [...document.querySelectorAll('.uploads button.job-name')].find(b => b.textContent === 'notatka.txt').click();
+    await $wait(() => location.hash.startsWith('#/f/') && document.querySelector('.tile.sel')?.textContent.includes('notatka.txt'));
+    history.back();
+    await $wait(() => location.hash === '' && [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('Dokumenty')));
+    // All done: the panel closes with its button.
+    document.querySelector('.uploads [title="Close"]').click();
+    await $wait(() => !document.querySelector('.uploads'));
     const folder = [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Dokumenty'));
     folder.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await $wait(() => [...document.querySelectorAll('.tile')].some(t => t.textContent.includes('notatka.txt')));
@@ -588,6 +603,7 @@ async function main() {
       const parts = []; for (let i = 0; i < ${largeMb}; i++) parts.push(block); parts.push(tail);
       const big = new File(parts, 'duzy.bin', { type: 'application/octet-stream' });
       const dt = new DataTransfer(); dt.items.add(big);
+      document.querySelector('.uploads [title="Close"]')?.click(); // the earlier uploads' panel
       const input = document.querySelector('input[type=file][multiple]');
       input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
       const t = performance.now();
