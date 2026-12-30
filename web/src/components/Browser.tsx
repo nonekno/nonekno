@@ -368,9 +368,6 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
           {t('top.files', { n: stats.files })} · {t('top.folders', { n: stats.folders })} · {formatBytes(stats.bytes)}
         </span>
         <ModeToggle />
-        <button className="icon-btn" title={t('top.refresh')} onClick={() => run(() => vault.reload())}>
-          <Icon name="refresh" />
-        </button>
         <button className="icon-btn" title={t('top.settings')} onClick={() => setDialog({ k: 'settings' })}>
           <Icon name="settings" />
         </button>
@@ -433,6 +430,9 @@ export function Browser({ session, onLogout }: { session: Session; onLogout: () 
             <Icon name="list" />
           </button>
         </div>
+        <button className="icon-btn" title={t('top.refresh')} onClick={() => run(() => vault.reload())}>
+          <Icon name="refresh" />
+        </button>
         <button className={'icon-btn toggle' + (showPanel ? ' on' : '')} onClick={() => setShowPanel(!showPanel)} title={t('tb.details')}>
           <Icon name="sidebar" />
         </button>
