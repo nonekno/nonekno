@@ -8,6 +8,7 @@
  *                      Thumbnails and video storyboards are stored the same way under their own
  *                      random ids, so in storage they look like any other file.
  */
+import { createMD5 } from 'hash-wasm';
 import * as api from './api';
 import {
   DEFAULT_CHUNK,
@@ -73,6 +74,10 @@ export interface Entry {
   storyboard?: StoryboardRef;
   /** Videos and audio: length in seconds. */
   duration?: number;
+  /** MD5 of the plaintext (hex), computed in the browser while uploading. */
+  md5?: string;
+  /** The file's name when it was uploaded (it may be renamed since). */
+  uploadName?: string;
   /** Preview generation failed with this generator version (e.g. unsupported codec): don't retry. */
   previewFailed?: number;
 }
@@ -720,6 +725,8 @@ export class Vault {
   ): Promise<Entry> {
     const { uploadId } = await api.beginUpload(this.mountId);
     onProgress?.({ done: 0, total: file.size });
+    const md5 = await createMD5();
+    md5.init();
     try {
       let offset = 0;
       let pending: Promise<void> | null = null;
@@ -727,6 +734,7 @@ export class Vault {
         signal?.throwIfAborted();
         const c1 = Math.min(n, c0 + PART_CHUNKS);
         const slab = new Uint8Array(await file.slice(c0 * cs, Math.min(file.size, c1 * cs)).arrayBuffer());
+        md5.update(slab);
         const parts: Uint8Array[] = c0 === 0 ? [header] : [];
         for (let i = c0; i < c1; i++) {
           parts.push(await encryptChunk(fk, i, i === n - 1, slab.subarray((i - c0) * cs, (i - c0 + 1) * cs)));
@@ -755,11 +763,36 @@ export class Vault {
       mime: file.type || guessMime(name),
       key: toB64(fk.raw),
       chunkSize: cs,
+      md5: md5.digest('hex'),
+      uploadName: name,
     };
     this.doc.entries[id] = entry;
     await this.save();
     this.queuePreview(id, file);
     return entry;
+  }
+
+  /** Files uploaded before checksums existed: read the file back, decrypting, and store its MD5. */
+  async computeMd5(id: string, signal?: AbortSignal): Promise<string> {
+    const e = this.doc.entries[id];
+    if (!e || e.type !== 'file') throw new VaultError('err.notFile');
+    const r = await fetch(this.url(e), { signal });
+    if (!r.ok || !r.body) throw new VaultError('err.read', { status: r.status });
+    const md5 = await createMD5();
+    md5.init();
+    const reader = r.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      md5.update(value);
+    }
+    const hex = md5.digest('hex');
+    const cur = this.doc.entries[id];
+    if (cur) {
+      cur.md5 = hex;
+      await this.save();
+    }
+    return hex;
   }
 
   /** Same-origin URL served by the service worker, decrypting on the fly. */

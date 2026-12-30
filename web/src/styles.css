@@ -202,6 +202,10 @@ video.media { width: 100%; height: 100%; }
 .sidebar-name { font-weight: 700; font-size: 16px; word-break: break-word; }
 .sidebar .info { grid-template-columns: max-content 1fr; font-size: 13px; }
 .sidebar .info dd { word-break: break-word; }
+.hash { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.hash code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.link-btn:disabled { color: var(--muted); cursor: default; }
 .sidebar-actions { display: flex; flex-direction: column; gap: 6px; }
 .sidebar-actions button { justify-content: flex-start; }
 @media (max-width: 760px) {

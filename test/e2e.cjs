@@ -129,6 +129,10 @@ async function main() {
       if (![...side.querySelectorAll('button')].some(b => b.textContent.includes(a))) throw new Error('sidebar missing ' + a);
     }
     if (!side.textContent.includes('notatka.txt') || !side.textContent.includes('Vault')) throw new Error('sidebar details');
+    // MD5 of the plaintext, computed while uploading, and the name it was uploaded under.
+    const md5 = side.querySelector('.hash code')?.textContent;
+    if (md5 !== ${JSON.stringify(require('node:crypto').createHash('md5').update(SECRET_TEXT).digest('hex'))}) throw new Error('sidebar md5: ' + md5);
+    if (!side.textContent.includes('Uploaded as')) throw new Error('sidebar upload name');
     for (const a of ['New folder', 'Upload folder', 'Upload files']) if (!$btn(a)) throw new Error('toolbar missing ' + a + ' while selected');
     tile().click();
     await $wait(() => !document.querySelector('.tile.sel') && ![...document.querySelectorAll('.sidebar button')].some(b => b.textContent.includes('Rename')));
@@ -151,6 +155,17 @@ async function main() {
     input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     // same tag, different case -> one tag, original spelling reused
     await $wait(() => [...document.querySelectorAll('.sidebar .tag')].some(t => t.textContent.trim() === 'Ważne'));
+    // Only Enter adds: typing (an existing tag's name, commas) and leaving the field add nothing.
+    const tagCount = document.querySelectorAll('.sidebar .tag').length;
+    input2.focus();
+    $set(input2, 'praca');
+    $set(input2, 'nowy, inny,');
+    input2.dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true }));
+    input2.blur();
+    await new Promise(r => setTimeout(r, 600));
+    if (document.querySelectorAll('.sidebar .tag').length !== tagCount) throw new Error('a tag was added without Enter');
+    if (input2.value !== 'nowy, inny,') throw new Error('typed text lost: ' + input2.value);
+    $set(input2, '');
     // Clicking a tag puts "[tag]" at the start of the search phrase; clicking it again removes it.
     const search = document.querySelector('.search input');
     [...document.querySelectorAll('.sidebar .tag-text')].find(b => b.textContent.includes('Ważne')).click();

@@ -69,6 +69,16 @@ export function Sidebar(p: Props) {
                     <dd>{formatDuration(single.duration)}</dd>
                   </>
                 ) : null}
+                {single.uploadName ? (
+                  <>
+                    <dt>{t('side.uploadName')}</dt>
+                    <dd>{single.uploadName}</dd>
+                  </>
+                ) : null}
+                <dt>MD5</dt>
+                <dd>
+                  <Md5 key={single.id} vault={vault} entry={single} />
+                </dd>
               </>
             ) : (
               <>
@@ -179,6 +189,54 @@ function Overview({ vault, folder, results, searchTags, onTagClick }: Props) {
   );
 }
 
+/** The file's MD5: shown with a copy button, or computed on request for files uploaded before checksums. */
+function Md5({ vault, entry }: { vault: Vault; entry: Entry }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (entry.md5) {
+    const md5 = entry.md5;
+    return (
+      <span className="hash">
+        <code>{md5}</code>
+        <button
+          className="link-btn"
+          onClick={() => {
+            void navigator.clipboard.writeText(md5).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            });
+          }}
+        >
+          {copied ? t('side.copied') : t('side.copy')}
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="hash">
+      <button
+        className="link-btn"
+        disabled={busy}
+        title={t('side.md5ComputeTitle')}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          vault
+            .computeMd5(entry.id)
+            .catch((e) => setError(errorText(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? t('side.md5Computing') : t('side.md5Compute')}
+      </button>
+      {error && <span className="error">{error}</span>}
+    </span>
+  );
+}
+
 function TagEditor({
   vault,
   label,
@@ -215,7 +273,9 @@ function TagEditor({
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation(); // keep Delete/Backspace/Enter away from the file browser shortcuts
-    if (e.key === 'Enter' || e.key === ',') {
+    // Only Enter adds (several at once when separated by commas); typing, picking a
+    // suggestion or leaving the field never does.
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void commit(text);
     } else if (e.key === 'Backspace' && !text && tags.length) {
@@ -248,14 +308,8 @@ function TagEditor({
         placeholder={t('side.addTag')}
         value={text}
         list={listId}
-        onChange={(e) => {
-          const v = e.target.value;
-          // Picking a suggestion from the datalist adds it right away.
-          if (suggestions.some((s) => s.tag === v)) void commit(v);
-          else setText(v);
-        }}
+        onChange={(e) => setText(e.target.value)}
         onKeyDown={onKey}
-        onBlur={() => void commit(text)}
       />
       <datalist id={listId}>
         {suggestions.map((s) => (
